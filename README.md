@@ -1,6 +1,6 @@
 # Just Enough Agents (JEA)
 
-**In-game AI Agents for Minecraft** — BYOK multi-provider LLMs, Local MCP Server & Agent Bridge, Floating Sight HUD, Jade & JEI/EMI integration, live Crafting Tree solver with modded storage support, interactive Visual Graphs, Task Tracker, `SKILL.md` manager, and safe `.mcfunction` & ComputerCraft Lua script generation.
+**In-game AI Agents for Minecraft** — BYOK multi-provider LLMs, Local MCP Server & Agent Bridge, Floating Sight HUD, Jade & JEI/EMI integration, live Crafting Tree solver with modded storage support, interactive Visual Graphs, Task Tracker, `SKILL.md` manager, and safe `.mcfunction` & ComputerCraft Lua script generation. It surports most model providers but I only tested Deepseek and Gemini since I am in fucking hong kong and Anthropic/OpenAI fucking bloced my fucking region even deployed VPN tream me like a barbrian
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
