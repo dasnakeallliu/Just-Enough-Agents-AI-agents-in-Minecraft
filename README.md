@@ -16,7 +16,7 @@ All six versions live in this monorepo and are licensed under the **MIT License*
 | :--- | :--- | :--- | :--- |
 | **1.20.1** | Forge `47.3.22` | Java 17 | [`/` (repository root)](./) |
 | **1.12.2** | Forge `14.23.5.2860` | Java 8 | [`forge-1.12.2/`](forge-1.12.2/) |
-| **1.16.5** | Forge `36.2.42` | Java 8 | [`forge-1.16.5/`](forge-1.16.5/) |
+| **1.16.5 ALPHA** | Forge `36.2.42` | Java 8 | [`forge-1.16.5/`](forge-1.16.5/) |
 | **1.21.1** | NeoForge `21.1.77` | Java 21 | [`neoforge-1.21.1/`](neoforge-1.21.1/) |
 | **26.1.2** | NeoForge `26.1.2.130` | Java 21 | [`neoforge-26.1.2/`](neoforge-26.1.2/) |
 | **26.4** | NeoForge `26.4.0.34-beta` | Java 21 | [`neoforge-26.4/`](neoforge-26.4/) |
