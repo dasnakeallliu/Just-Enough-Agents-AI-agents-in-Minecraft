@@ -1,0 +1,16 @@
+[
+{
+  "modid": "justenoughagents",
+  "name": "Just Enough Agents",
+  "description": "AI Agents for Minecraft 1.12.2 Forge (Java 8): BYOK multi-provider LLMs, Local MCP server & bridge, Sight HUD + Corner Task/Graph HUDs, JEI integration, crafting tree solver, SKILL.md, 3-tier Action Modes (Ask/Auto/Turbo), and safe command/ComputerCraft Lua generation.",
+  "version": "${version}",
+  "mcversion": "${mcversion}",
+  "url": "",
+  "updateUrl": "",
+  "authorList": ["Just Enough Agents Team"],
+  "credits": "",
+  "logoFile": "",
+  "screenshots": [],
+  "dependencies": []
+}
+]

@@ -1,0 +1,28 @@
+# Gradle & Build outputs (root and all version subdirectories)
+.gradle/
+build/
+run/
+out/
+logs/
+*.log
+
+# Private API keys & local agent state (NEVER commit!)
+jeaApi_PRIVITE_DO_NOT_SHARE
+jea_local/
+.env
+.env.*
+
+# IDE & Editor files
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+.settings/
+.classpath
+.project
+
+# OS artifacts
+.DS_Store
+Thumbs.db
+desktop.ini
