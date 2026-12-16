@@ -1,0 +1,6 @@
+build/
+.gradle/
+run/
+out/
+*.log
+jeaApi_PRIVITE_DO_NOT_SHARE

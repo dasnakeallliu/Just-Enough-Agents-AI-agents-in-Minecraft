@@ -1,0 +1,16 @@
+[
+{
+  "modid": "justenoughagents",
+  "name": "Just Enough Agents",
+  "description": "AI Agents integrated into Minecraft 1.7.10 Forge (BYOK APIs with TLS 1.2/1.3 & modern Root CAs, Local MCP Bridge, GregTech 5 / GTNH MetaItem & Multiblock support, Better Questing, NEI, Crafting Tree & Live HUD).",
+  "version": "${version}",
+  "mcversion": "${mcversion}",
+  "url": "https://github.com/dasnakeallliu/Just-Enough-Agents-AI-agents-in-Minecraft",
+  "updateUrl": "",
+  "authorList": ["JustEnoughAgents Contributors"],
+  "credits": "",
+  "logoFile": "",
+  "screenshots": [],
+  "dependencies": []
+}
+]
