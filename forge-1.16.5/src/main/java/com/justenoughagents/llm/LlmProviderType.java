@@ -11,71 +11,76 @@ public enum LlmProviderType {
     OPENAI(
             "OpenAI",
             "https://api.openai.com/v1",
-            "gpt-5.4-mini",
+            "gpt-6-luna",
             "OPENAI_API_KEY",
             true,
             Java8Compat.listOf(
-                    new ModelOption("gpt-5.4-mini", "GPT-5.4 Mini (Fast)"),
-                    new ModelOption("gpt-5.4", "GPT-5.4 (Flagship)"),
-                    new ModelOption("o4-mini", "o4-mini (Reasoning)"),
-                    new ModelOption("gpt-4.1-mini", "GPT-4.1 Mini")
+                    new ModelOption("gpt-6-luna", "GPT-6 Luna (Fast)"),
+                    new ModelOption("gpt-6.2-sol", "GPT-6.2 Sol (Balanced)"),
+                    new ModelOption("gpt-6.3-astra", "GPT-6.3 Astra (Flagship)"),
+                    new ModelOption("gpt-6.1-terra", "GPT-6.1 Terra")
             )
     ),
     GEMINI(
             "Gemini",
             "https://generativelanguage.googleapis.com/v1beta",
-            "gemini-2.5-flash",
+            "gemini-4-hydrogen",
             "GEMINI_API_KEY",
             true,
             Java8Compat.listOf(
-                    new ModelOption("gemini-2.5-flash", "Gemini 2.5 Flash (Fast)"),
-                    new ModelOption("gemini-2.5-pro", "Gemini 2.5 Pro (Smart)"),
-                    new ModelOption("gemini-3.0-flash", "Gemini 3.0 Flash")
+                    new ModelOption("gemini-4-hydrogen", "Gemini 4 Hydrogen (Agentic)"),
+                    new ModelOption("gemini-4-neon", "Gemini 4 Neon (Ultra Fast)"),
+                    new ModelOption("gemini-4-carbon", "Gemini 4 Carbon (Flagship)"),
+                    new ModelOption("gemini-3.8-flash", "Gemini 3.8 Flash"),
+                    new ModelOption("gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite")
             )
     ),
     ANTHROPIC(
             "Anthropic",
             "https://api.anthropic.com/v1",
-            "claude-sonnet-4-5",
+            "claude-sonnet-5-5",
             "ANTHROPIC_API_KEY",
             true,
             Java8Compat.listOf(
-                    new ModelOption("claude-sonnet-4-5", "Claude Sonnet 4.5"),
-                    new ModelOption("claude-opus-4-5", "Claude Opus 4.5"),
-                    new ModelOption("claude-haiku-4-5", "Claude Haiku 4.5 (Fast)")
+                    new ModelOption("claude-sonnet-5-5", "Claude Sonnet 5.5 (Balanced)"),
+                    new ModelOption("claude-opus-5-5", "Claude Opus 5.5 (Flagship)"),
+                    new ModelOption("claude-haiku-5-5", "Claude Haiku 5.5 (Fast)"),
+                    new ModelOption("claude-fable-5-2", "Claude Fable 5.2 (Frontier)")
             )
     ),
     DEEPSEEK(
             "DeepSeek",
             "https://api.deepseek.com/v1",
-            "deepseek-chat",
+            "deepseek-flash",
             "DEEPSEEK_API_KEY",
             true,
             Java8Compat.listOf(
-                    new ModelOption("deepseek-chat", "DeepSeek V3.2 Chat"),
-                    new ModelOption("deepseek-reasoner", "DeepSeek R1 Reasoner")
+                    new ModelOption("deepseek-flash", "DeepSeek-V4.1-Flash (Fast / 1M)"),
+                    new ModelOption("deepseek-v4-pro", "DeepSeek-V4-Pro (Reasoning)")
             )
     ),
     GROK(
             "Grok (xAI)",
             "https://api.x.ai/v1",
-            "grok-4.1-fast",
+            "grok-4.7",
             "XAI_API_KEY",
             true,
             Java8Compat.listOf(
-                    new ModelOption("grok-4.1-fast", "Grok 4.1 Fast"),
-                    new ModelOption("grok-4.1", "Grok 4.1 (Flagship)")
+                    new ModelOption("grok-4.7", "Grok 4.7 (Flagship)"),
+                    new ModelOption("grok-4.3", "Grok 4.3 (1M Context)"),
+                    new ModelOption("grok-4.20-beta", "Grok 4.20 Beta (Reasoning)")
             )
     ),
     KIMI(
             "Kimi",
-            "https://api.moonshot.ai/v1",
-            "kimi-k2-turbo-preview",
+            "https://api.moonshot.cn/v1",
+            "k3.1-pro-highspeed",
             "MOONSHOT_API_KEY",
             true,
             Java8Compat.listOf(
-                    new ModelOption("kimi-k2-turbo-preview", "Kimi K2 Turbo"),
-                    new ModelOption("kimi-k2-thinking", "Kimi K2 Thinking")
+                    new ModelOption("k3.1-pro-highspeed", "Kimi K3.1 Pro Highspeed"),
+                    new ModelOption("k3.1-pro", "Kimi K3.1 Pro (1M)"),
+                    new ModelOption("kimi-for-coding", "Kimi for Coding")
             )
     ),
     CUSTOM_OPENAI(

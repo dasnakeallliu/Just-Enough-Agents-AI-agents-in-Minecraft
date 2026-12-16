@@ -17,22 +17,21 @@ public enum LlmProviderType {
                     new ModelOption("gpt-6-luna", "GPT-6 Luna (Fast)"),
                     new ModelOption("gpt-6.2-sol", "GPT-6.2 Sol (Balanced)"),
                     new ModelOption("gpt-6.3-astra", "GPT-6.3 Astra (Flagship)"),
-                    new ModelOption("gpt-6.1-terra", "GPT-6.1 Terra"),
-                    new ModelOption("gpt-5.2", "GPT-5.2 (Legacy)")
+                    new ModelOption("gpt-6.1-terra", "GPT-6.1 Terra")
             )
     ),
     GEMINI(
             "Gemini",
             "https://generativelanguage.googleapis.com/v1beta",
-            "gemini-3.8-flash",
+            "gemini-4-hydrogen",
             "GEMINI_API_KEY",
             Protocol.GEMINI_NATIVE,
             List.of(
-                    new ModelOption("gemini-3.8-flash", "Gemini 3.8 Flash (Standard)"),
-                    new ModelOption("gemini-4-argon", "Gemini 4 Argon (Flagship)"),
-                    new ModelOption("gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite (Ultra Fast)"),
-                    new ModelOption("gemini-3.5-flash", "Gemini 3.5 Flash"),
-                    new ModelOption("gemini-flash-latest", "Gemini Flash Latest (Auto)")
+                    new ModelOption("gemini-4-hydrogen", "Gemini 4 Hydrogen (Agentic)"),
+                    new ModelOption("gemini-4-neon", "Gemini 4 Neon (Ultra Fast)"),
+                    new ModelOption("gemini-4-carbon", "Gemini 4 Carbon (Flagship)"),
+                    new ModelOption("gemini-3.8-flash", "Gemini 3.8 Flash"),
+                    new ModelOption("gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite")
             )
     ),
     ANTHROPIC(
@@ -43,10 +42,9 @@ public enum LlmProviderType {
             Protocol.ANTHROPIC_NATIVE,
             List.of(
                     new ModelOption("claude-sonnet-5-5", "Claude Sonnet 5.5 (Balanced)"),
-                    new ModelOption("claude-opus-5-5", "Claude Opus 5.5 (Coding)"),
+                    new ModelOption("claude-opus-5-5", "Claude Opus 5.5 (Flagship)"),
                     new ModelOption("claude-haiku-5-5", "Claude Haiku 5.5 (Fast)"),
-                    new ModelOption("claude-fable-5-2", "Claude Fable 5.2 (Frontier)"),
-                    new ModelOption("claude-sonnet-4-6", "Claude Sonnet 4.6")
+                    new ModelOption("claude-fable-5-2", "Claude Fable 5.2 (Frontier)")
             )
     ),
     DEEPSEEK(
@@ -68,19 +66,20 @@ public enum LlmProviderType {
             Protocol.OPENAI_COMPATIBLE,
             List.of(
                     new ModelOption("grok-4.7", "Grok 4.7 (Flagship)"),
-                    new ModelOption("grok-420-reasoning", "Grok 420 (Heavy Reasoning)")
+                    new ModelOption("grok-4.3", "Grok 4.3 (1M Context)"),
+                    new ModelOption("grok-4.20-beta", "Grok 4.20 Beta (Reasoning)")
             )
     ),
     KIMI(
             "Kimi",
             "https://api.moonshot.cn/v1",
-            "kimi-k3.1-pro-highspeed",
+            "k3.1-pro-highspeed",
             "MOONSHOT_API_KEY",
             Protocol.OPENAI_COMPATIBLE,
             List.of(
-                    new ModelOption("kimi-k3.1-pro-highspeed", "Kimi K3.1 Pro Highspeed"),
-                    new ModelOption("kimi-k3.1-pro", "Kimi K3.1 Pro (1M)"),
-                    new ModelOption("kimi-k3", "Kimi K3")
+                    new ModelOption("k3.1-pro-highspeed", "Kimi K3.1 Pro Highspeed"),
+                    new ModelOption("k3.1-pro", "Kimi K3.1 Pro (1M)"),
+                    new ModelOption("kimi-for-coding", "Kimi for Coding")
             )
     ),
     CUSTOM_OPENAI(
