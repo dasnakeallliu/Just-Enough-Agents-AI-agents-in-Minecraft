@@ -26,9 +26,11 @@ public final class JeaConfig {
     public static String customBaseUrl = "";
     public static double temperature = 0.3;
     public static int maxTokens = 2048;
-    public static int maxAgentSteps = 6;
+    public static int maxAgentSteps = 20;
     public static int requestTimeoutSeconds = 60;
     public static LlmModels.ThinkingDepth thinkingDepth = LlmModels.ThinkingDepth.MEDIUM;
+    public static boolean showThinking = true;
+    public static boolean autoCompressChat = true;
     public static ActionExecutionMode actionMode = ActionExecutionMode.ASK;
 
     // Client Sight HUD & Corner Windows
@@ -78,10 +80,12 @@ public final class JeaConfig {
         customBaseUrl = clientCfg.getString("customBaseUrl", "llm", "", "Custom OpenAI-compatible base URL");
         temperature = clientCfg.getFloat("temperature", "llm", 0.3f, 0.0f, 2.0f, "Sampling temperature");
         maxTokens = clientCfg.getInt("maxTokens", "llm", 2048, 128, 32768, "Max completion tokens");
-        maxAgentSteps = clientCfg.getInt("maxAgentSteps", "llm", 6, 1, 20, "Max ReAct tool-calling steps");
+        maxAgentSteps = clientCfg.getInt("maxAgentSteps", "llm", 20, 1, 20, "Max ReAct tool-calling steps (up to 20)");
         requestTimeoutSeconds = clientCfg.getInt("requestTimeoutSeconds", "llm", 60, 5, 300, "HTTP timeout in seconds");
         String tdStr = clientCfg.getString("thinkingDepth", "llm", "MEDIUM", "Thinking depth: OFF, LOW, MEDIUM, HIGH");
         try { thinkingDepth = LlmModels.ThinkingDepth.valueOf(tdStr); } catch (Exception e) { thinkingDepth = LlmModels.ThinkingDepth.MEDIUM; }
+        showThinking = clientCfg.getBoolean("showThinking", "llm", true, "Display model thinking/reasoning blocks in chat");
+        autoCompressChat = clientCfg.getBoolean("autoCompressChat", "llm", true, "Automatically compress/hand over older chat messages at 80% context usage");
         String amStr = clientCfg.getString("actionMode", "llm", "ASK", "Action execution mode: ASK, AUTO_SAFE, TURBO");
         try { actionMode = ActionExecutionMode.valueOf(amStr); } catch (Exception e) { actionMode = ActionExecutionMode.ASK; }
 
@@ -128,13 +132,25 @@ public final class JeaConfig {
         clientCfg.get("llm", "modelOverride", "").set(modelOverride == null ? "" : modelOverride);
         clientCfg.get("llm", "customBaseUrl", "").set(customBaseUrl == null ? "" : customBaseUrl);
         clientCfg.get("llm", "thinkingDepth", "MEDIUM").set(thinkingDepth.name());
+        clientCfg.get("llm", "showThinking", true).set(showThinking);
+        clientCfg.get("llm", "autoCompressChat", true).set(autoCompressChat);
         clientCfg.get("llm", "actionMode", "ASK").set(actionMode.name());
+        maxAgentSteps = Math.max(1, Math.min(20, maxAgentSteps));
+        clientCfg.get("llm", "maxAgentSteps", 20).set(maxAgentSteps);
         clientCfg.get("sightHud", "hudEnabled", true).set(hudEnabled);
         clientCfg.get("sightHud", "hudShowTaskWindow", true).set(hudShowTaskWindow);
         clientCfg.get("sightHud", "hudShowGraphWindow", true).set(hudShowGraphWindow);
         clientCfg.get("localMcp", "mcpEnabled", false).set(mcpAutoStart);
         clientCfg.get("localMcp", "externalMcpUrl", "http://127.0.0.1:3000/mcp").set(externalMcpUrl == null ? "" : externalMcpUrl);
         clientCfg.save();
+    }
+
+    public static int nextMaxAgentSteps(int current) {
+        if (current < 6) return 6;
+        if (current < 10) return 10;
+        if (current < 15) return 15;
+        if (current < 20) return 20;
+        return 6;
     }
 
     public static String resolveBaseUrl(LlmProviderType type) {

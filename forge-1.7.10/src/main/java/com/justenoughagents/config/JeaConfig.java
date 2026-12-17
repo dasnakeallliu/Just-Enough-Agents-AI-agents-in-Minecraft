@@ -27,6 +27,8 @@ public final class JeaConfig {
     public static int maxTokens = 2048;
     public static int requestTimeoutSeconds = 90;
     public static LlmModels.ThinkingDepth thinkingDepth = LlmModels.ThinkingDepth.MEDIUM;
+    public static boolean showThinking = true;
+    public static boolean autoCompressChat = true;
     public static ActionExecutionMode actionMode = ActionExecutionMode.ASK;
 
     public static boolean hudEnabled = true;
@@ -48,7 +50,7 @@ public final class JeaConfig {
     public static String jeapackGuidePath = "";
     public static int storageScanRadius = 16;
     public static int maxCommandBatch = 25;
-    public static int maxAgentSteps = 8;
+    public static int maxAgentSteps = 20;
     public static Set<String> disabledTools = Collections.emptySet();
 
     private JeaConfig() {
@@ -67,6 +69,8 @@ public final class JeaConfig {
         maxTokens = clientCfg.getInt("maxTokens", "llm", 2048, 256, 32768, "Max output tokens");
         requestTimeoutSeconds = clientCfg.getInt("requestTimeoutSeconds", "llm", 90, 10, 300, "HTTP timeout in seconds");
         thinkingDepth = parseThinking(clientCfg.getString("thinkingDepth", "llm", "MEDIUM", "Thinking depth: OFF, LOW, MEDIUM, HIGH"));
+        showThinking = clientCfg.getBoolean("showThinking", "llm", true, "Show model reasoning/thinking blocks in chat");
+        autoCompressChat = clientCfg.getBoolean("autoCompressChat", "llm", true, "Automatically compress older chat history into a handover summary at 80% context usage");
         actionMode = parseActionMode(clientCfg.getString("actionMode", "safety", "ASK", "Action execution mode: ASK, AUTO_SAFE, TURBO"));
 
         hudEnabled = clientCfg.getBoolean("hudEnabled", "hud", true, "Show crosshair Sight HUD");
@@ -90,24 +94,50 @@ public final class JeaConfig {
         jeapackGuidePath = modpackCfg.getString("jeapackGuidePath", "modpack", "", "Custom relative path to jeapack.md");
         storageScanRadius = modpackCfg.getInt("storageScanRadius", "modpack", 16, 4, 32, "Radius in blocks for nearby chest scanning");
         maxCommandBatch = modpackCfg.getInt("maxCommandBatch", "modpack", 25, 1, 100, "Max commands per batch");
+        maxAgentSteps = modpackCfg.getInt("maxAgentSteps", "modpack", 20, 1, 20, "Max tool-calling agent steps per turn (up to 20)");
         String[] disabled = modpackCfg.getStringList("disabledTools", "modpack", new String[0], "Tool names disabled by modpack author");
         disabledTools = new HashSet<String>(Arrays.asList(disabled));
         if (modpackCfg.hasChanged()) modpackCfg.save();
     }
 
     public static void saveClient() {
-        if (clientCfg == null) return;
-        clientCfg.get("llm", "activeProvider", "OPENAI").set(activeProvider.name());
-        clientCfg.get("llm", "modelOverride", "").set(modelOverride == null ? "" : modelOverride);
-        clientCfg.get("llm", "customBaseUrl", "http://127.0.0.1:11434/v1").set(customBaseUrl == null ? "" : customBaseUrl);
-        clientCfg.get("llm", "externalMcpUrl", "http://127.0.0.1:3000/mcp").set(externalMcpUrl == null ? "" : externalMcpUrl);
-        clientCfg.get("llm", "thinkingDepth", "MEDIUM").set(thinkingDepth.name());
-        clientCfg.get("safety", "actionMode", "ASK").set(actionMode.name());
-        clientCfg.get("hud", "hudEnabled", true).set(hudEnabled);
-        clientCfg.get("hud", "hudShowTaskWindow", true).set(hudShowTaskWindow);
-        clientCfg.get("hud", "hudShowGraphWindow", true).set(hudShowGraphWindow);
-        clientCfg.get("mcp", "mcpAutoStart", false).set(mcpAutoStart);
-        clientCfg.save();
+        if (clientCfg != null) {
+            clientCfg.get("llm", "activeProvider", "OPENAI").set(activeProvider.name());
+            clientCfg.get("llm", "modelOverride", "").set(modelOverride == null ? "" : modelOverride);
+            clientCfg.get("llm", "customBaseUrl", "http://127.0.0.1:11434/v1").set(customBaseUrl == null ? "" : customBaseUrl);
+            clientCfg.get("llm", "externalMcpUrl", "http://127.0.0.1:3000/mcp").set(externalMcpUrl == null ? "" : externalMcpUrl);
+            clientCfg.get("llm", "thinkingDepth", "MEDIUM").set(thinkingDepth.name());
+            clientCfg.get("llm", "showThinking", true).set(showThinking);
+            clientCfg.get("llm", "autoCompressChat", true).set(autoCompressChat);
+            clientCfg.get("safety", "actionMode", "ASK").set(actionMode.name());
+            clientCfg.get("hud", "hudEnabled", true).set(hudEnabled);
+            clientCfg.get("hud", "hudShowTaskWindow", true).set(hudShowTaskWindow);
+            clientCfg.get("hud", "hudShowGraphWindow", true).set(hudShowGraphWindow);
+            clientCfg.get("mcp", "mcpAutoStart", false).set(mcpAutoStart);
+            clientCfg.save();
+        }
+        if (modpackCfg != null) {
+            int clamped = Math.min(20, Math.max(1, maxAgentSteps));
+            maxAgentSteps = clamped;
+            modpackCfg.get("modpack", "maxAgentSteps", 20).set(clamped);
+            modpackCfg.save();
+        }
+    }
+
+    /**
+     * Cycles maxAgentSteps through 6 -> 10 -> 15 -> 20 -> 6.
+     */
+    public static int nextMaxAgentSteps(int current) {
+        if (current < 6) return 6;
+        if (current < 10) return 10;
+        if (current < 15) return 15;
+        if (current < 20) return 20;
+        return 6;
+    }
+
+    public static int cycleMaxAgentSteps() {
+        maxAgentSteps = nextMaxAgentSteps(maxAgentSteps);
+        return maxAgentSteps;
     }
 
     public static String resolveModel(LlmProviderType provider) {

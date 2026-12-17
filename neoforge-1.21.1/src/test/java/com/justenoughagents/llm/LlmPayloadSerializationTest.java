@@ -122,4 +122,82 @@ class LlmPayloadSerializationTest {
         assertTrue(resp.hasToolCalls());
         assertEquals("minecraft:piston", resp.toolCalls().get(0).arguments().get("item_id").getAsString());
     }
+
+    @Test
+    void openAiCompatExtractsReasoningContentAndInlineThink() throws Exception {
+        OpenAiCompatibleClient client = new OpenAiCompatibleClient(LlmClientFactory.sharedHttpClient());
+        String mockResponse = """
+                {
+                  "choices": [{
+                    "finish_reason": "stop",
+                    "message": {
+                      "role": "assistant",
+                      "reasoning_content": "Check piston recipe first.",
+                      "content": "You need minecraft:piston."
+                    }
+                  }]
+                }
+                """;
+        LlmModels.LlmResponse resp = client.parseResponseBody(mockResponse);
+        assertEquals("You need minecraft:piston.", resp.text());
+        assertEquals("Check piston recipe first.", resp.thinking());
+        assertTrue(resp.hasThinking());
+
+        String inlineThinkResponse = """
+                {
+                  "choices": [{
+                    "finish_reason": "stop",
+                    "message": {
+                      "role": "assistant",
+                      "content": "<think>Step 1: inspect stock.</think>Here is your answer."
+                    }
+                  }]
+                }
+                """;
+        LlmModels.LlmResponse inlineResp = client.parseResponseBody(inlineThinkResponse);
+        assertEquals("Here is your answer.", inlineResp.text());
+        assertEquals("Step 1: inspect stock.", inlineResp.thinking());
+    }
+
+    @Test
+    void geminiExtractsThoughtPartsSeparatelyFromAnswerText() throws Exception {
+        GeminiClient client = new GeminiClient(LlmClientFactory.sharedHttpClient());
+        JsonObject req = client.buildRequestBody(sampleRequest(LlmProviderType.GEMINI));
+        assertTrue(req.getAsJsonObject("generationConfig").getAsJsonObject("thinkingConfig").get("includeThoughts").getAsBoolean());
+
+        String mockResponse = """
+                {
+                  "candidates": [{
+                    "finishReason": "STOP",
+                    "content": {
+                      "role": "model",
+                      "parts": [
+                        { "thought": true, "text": "Analyzing crafting tree..." },
+                        { "text": "Craft minecraft:piston with 1 iron." }
+                      ]
+                    }
+                  }]
+                }
+                """;
+        LlmModels.LlmResponse resp = client.parseResponseBody(mockResponse);
+        assertEquals("Analyzing crafting tree...", resp.thinking());
+        assertEquals("Craft minecraft:piston with 1 iron.", resp.text());
+    }
+
+    @Test
+    void anthropicExtractsThinkingBlocks() throws Exception {
+        AnthropicClient client = new AnthropicClient(LlmClientFactory.sharedHttpClient());
+        String mockResponse = """
+                {
+                  "stop_reason": "end_turn",
+                  "content": [
+                    { "type": "thinking", "thinking": "Evaluating storage priorities." },
+                    { "type": "text", "text": "AE2 has 64 minecraft:iron_ingot." }
+                  ]
+                }
+                """;
+        LlmModels.LlmResponse resp = client.parseResponseBody(mockResponse);
+        assertEquals("Evaluating storage priorities.", resp.thinking());
+        assertEquals("AE2 has 64 minecraft:iron_ingot.", resp.text());
+    }
 }

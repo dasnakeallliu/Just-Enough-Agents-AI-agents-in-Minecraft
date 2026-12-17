@@ -2,6 +2,7 @@ package com.justenoughagents.client.hud;
 
 import com.justenoughagents.agent.TargetInspector;
 import com.justenoughagents.agent.TaskTracker;
+import com.justenoughagents.client.gui.RichTextRenderer112;
 import com.justenoughagents.config.JeaConfig;
 import com.justenoughagents.graph.GraphModel;
 import com.justenoughagents.network.ClientSessionState;
@@ -98,9 +99,9 @@ public final class SightAndCornerHudOverlay {
         }
 
         if (hasResp) {
-            int respW = 220;
+            int respW = 228;
             if (baseX + respW > sw - 6) baseX = Math.max(6, sw - respW - 6);
-            List<String> wrapped = font.listFormattedStringToWidth(state.getHudResponseText(), respW - 12);
+            List<String> wrapped = RichTextRenderer112.wrapMarkdown(font, state.getHudResponseText(), respW - 12);
             int maxLines = Math.min(wrapped.size(), 9);
             int respH = 18 + (maxLines * 10) + (wrapped.size() > maxLines ? 12 : 4);
             if (currentY + respH > sh - 6) currentY = Math.max(6, sh - respH - 6);
@@ -109,7 +110,7 @@ public final class SightAndCornerHudOverlay {
             font.drawStringWithShadow(font.trimStringToWidth(hdr, respW - 12), baseX + 6, currentY + 5, 0xFFFFFF);
             int ly = currentY + 17;
             for (int i = 0; i < maxLines; i++) {
-                font.drawString(wrapped.get(i), baseX + 6, ly, 0xE2E8F0);
+                RichTextRenderer112.drawRichLine(mc, font, wrapped.get(i), baseX + 6, ly, 0xE2E8F0);
                 ly += 10;
             }
             if (wrapped.size() > maxLines) {

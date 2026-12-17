@@ -6,6 +6,7 @@ import com.justenoughagents.config.JeaApiKeyStore;
 import com.justenoughagents.config.JeaClientConfig;
 import com.justenoughagents.crafting.CraftingTreeResult;
 import com.justenoughagents.graph.GraphModel;
+import com.justenoughagents.llm.ContextTokenTracker;
 import com.justenoughagents.llm.LlmClient;
 import com.justenoughagents.llm.LlmClientFactory;
 import com.justenoughagents.llm.LlmModels;
@@ -76,11 +77,14 @@ public class JeaMainScreen extends Screen {
 
     // Tab 0 (Chat) widgets
     private EditBox chatInput;
+    private String pendingChatDraft = "";
     private boolean attachLookTarget = true;
 
     // Tab 1 (Crafting Tree) widgets
     private EditBox craftItemInput;
     private EditBox craftCountInput;
+    private String pendingCraftItemDraft = "";
+    private String pendingCraftCountDraft = "1";
     private boolean subtractStorage = true;
 
     // Tab 3 (Settings) & global dropdown state
@@ -146,6 +150,17 @@ public class JeaMainScreen extends Screen {
     }
 
     private void rebuildLayout() {
+        // Preserve unsent user input across button clicks, pending action refreshes, and window resizes
+        if (this.chatInput != null) {
+            this.pendingChatDraft = this.chatInput.getValue();
+        }
+        if (this.craftItemInput != null) {
+            this.pendingCraftItemDraft = this.craftItemInput.getValue();
+        }
+        if (this.craftCountInput != null) {
+            this.pendingCraftCountDraft = this.craftCountInput.getValue();
+        }
+
         this.clearWidgets();
         this.scrollOffset = 0;
         this.modelDropdownOpen = false;
@@ -398,12 +413,21 @@ public class JeaMainScreen extends Screen {
         this.chatInput.setBordered(false);
         this.chatInput.setMaxLength(1000);
         this.chatInput.setHint(Component.translatable("jea.ui.chat_hint"));
+        if (this.pendingChatDraft != null && !this.pendingChatDraft.isEmpty()) {
+            this.chatInput.setValue(this.pendingChatDraft);
+            this.chatInput.moveCursorToEnd(false);
+        }
         this.addRenderableWidget(this.chatInput);
         this.setInitialFocus(this.chatInput);
 
         int barY = composerY + 26;
+        String sendLabel = tr("jea.ui.send");
+        int sendW = Math.max(48, this.font.width(sendLabel) + 14);
+        int sendX = padX + innerW - sendW - 4;
+        int maxToolbarRight = sendX - 4;
+
         String lookLabel = tr("jea.ui.look_target", attachLookTarget ? tr("jea.ui.on") : tr("jea.ui.off"));
-        int lookW = Math.max(92, this.font.width(lookLabel) + 14);
+        int lookW = Math.max(76, this.font.width(lookLabel) + 10);
         int bx = padX + 4;
         this.addRenderableWidget(ModernButton.of(bx, barY, lookW, 17,
                 lookLabel,
@@ -411,56 +435,76 @@ public class JeaMainScreen extends Screen {
                     attachLookTarget = !attachLookTarget;
                     rebuildLayout();
                 }));
-        bx += lookW + 4;
+        bx += lookW + 3;
 
         String clearHudLabel = tr("jea.ui.clear_hud");
-        int clearHudW = Math.max(66, this.font.width(clearHudLabel) + 14);
-        this.addRenderableWidget(ModernButton.of(bx, barY, clearHudW, 17, clearHudLabel, ModernButton.Style.CHIP, () ->
-                ClientSessionState.getInstance().dismissHudMessage()));
-        bx += clearHudW + 4;
+        int clearHudW = Math.max(54, this.font.width(clearHudLabel) + 10);
+        if (bx + clearHudW <= maxToolbarRight) {
+            this.addRenderableWidget(ModernButton.of(bx, barY, clearHudW, 17, clearHudLabel, ModernButton.Style.CHIP, () ->
+                    ClientSessionState.getInstance().dismissHudMessage()));
+            bx += clearHudW + 3;
+        }
 
         // Thinking Depth switcher pill when using an API provider (OpenAI, Gemini, Anthropic, DeepSeek, Grok, Kimi, Ollama)
         if (JeaClientConfig.ACTIVE_PROVIDER.get() != LlmProviderType.MCP_AGENT) {
             LlmModels.ThinkingDepth depth = JeaClientConfig.THINKING_DEPTH.get();
             String depthName = tr(depth.getLangKey());
             String thinkLabel = tr("jea.thinking.label", depthName);
-            int thinkW = Math.max(72, this.font.width(thinkLabel) + 12);
-            this.addRenderableWidget(ModernButton.of(bx, barY, thinkW, 17,
-                    thinkLabel,
-                    depth != LlmModels.ThinkingDepth.OFF ? ModernButton.Style.NAV_ACTIVE : ModernButton.Style.CHIP, () -> {
-                        LlmModels.ThinkingDepth next = depth.next();
-                        JeaClientConfig.THINKING_DEPTH.set(next);
-                        setStatus(tr("jea.thinking.label", tr(next.getLangKey())), 0xFF60A5FA);
+            int thinkW = Math.max(58, this.font.width(thinkLabel) + 10);
+            if (bx + thinkW <= maxToolbarRight) {
+                this.addRenderableWidget(ModernButton.of(bx, barY, thinkW, 17,
+                        thinkLabel,
+                        depth != LlmModels.ThinkingDepth.OFF ? ModernButton.Style.NAV_ACTIVE : ModernButton.Style.CHIP, () -> {
+                            LlmModels.ThinkingDepth next = depth.next();
+                            JeaClientConfig.THINKING_DEPTH.set(next);
+                            setStatus(tr("jea.thinking.label", tr(next.getLangKey())), 0xFF60A5FA);
+                            rebuildLayout();
+                        }));
+                bx += thinkW + 3;
+            }
+        }
+
+        // Persisted Show Thinking ON/OFF toggle button
+        boolean showThinking = JeaClientConfig.isShowThinkingEnabled();
+        String showThinkLabel = tr("jea.ui.show_thinking", showThinking ? tr("jea.ui.on") : tr("jea.ui.off"));
+        int showThinkW = Math.max(76, this.font.width(showThinkLabel) + 10);
+        if (bx + showThinkW <= maxToolbarRight) {
+            this.addRenderableWidget(ModernButton.of(bx, barY, showThinkW, 17,
+                    showThinkLabel,
+                    showThinking ? ModernButton.Style.NAV_ACTIVE : ModernButton.Style.CHIP, () -> {
+                        boolean next = !showThinking;
+                        JeaClientConfig.SHOW_THINKING.set(next);
+                        setStatus(tr("jea.ui.show_thinking", next ? tr("jea.ui.on") : tr("jea.ui.off")), 0xFF60A5FA);
                         rebuildLayout();
                     }));
-            bx += thinkW + 4;
+            bx += showThinkW + 3;
         }
 
         // Antigravity-style 3-mode Action Execution Policy pill (Ask / Auto / Turbo)
         com.justenoughagents.safety.ActionExecutionMode actionMode = JeaClientConfig.getActionExecutionMode();
         String modeLabel = tr("jea.mode.label", tr(actionMode.getLangKey()));
-        int modeW = Math.max(66, this.font.width(modeLabel) + 12);
+        int modeW = Math.max(56, this.font.width(modeLabel) + 10);
         ModernButton.Style modeStyle = switch (actionMode) {
             case ASK -> ModernButton.Style.CHIP;
             case AUTO_SAFE -> ModernButton.Style.NAV_ACTIVE;
             case TURBO -> ModernButton.Style.DANGER;
         };
-        this.addRenderableWidget(ModernButton.of(bx, barY, modeW, 17, modeLabel, modeStyle, () -> {
-            com.justenoughagents.safety.ActionExecutionMode next = actionMode.next();
-            JeaClientConfig.ACTION_MODE.set(next);
-            String toastKey = switch (next) {
-                case ASK -> "jea.mode.toast_ask";
-                case AUTO_SAFE -> "jea.mode.toast_auto_safe";
-                case TURBO -> "jea.mode.toast_turbo";
-            };
-            int toastColor = next == com.justenoughagents.safety.ActionExecutionMode.TURBO ? 0xFFF87171 : 0xFF60A5FA;
-            setStatus(tr(toastKey), toastColor);
-            rebuildLayout();
-        }));
+        if (bx + modeW <= maxToolbarRight) {
+            this.addRenderableWidget(ModernButton.of(bx, barY, modeW, 17, modeLabel, modeStyle, () -> {
+                com.justenoughagents.safety.ActionExecutionMode next = actionMode.next();
+                JeaClientConfig.ACTION_MODE.set(next);
+                String toastKey = switch (next) {
+                    case ASK -> "jea.mode.toast_ask";
+                    case AUTO_SAFE -> "jea.mode.toast_auto_safe";
+                    case TURBO -> "jea.mode.toast_turbo";
+                };
+                int toastColor = next == com.justenoughagents.safety.ActionExecutionMode.TURBO ? 0xFFF87171 : 0xFF60A5FA;
+                setStatus(tr(toastKey), toastColor);
+                rebuildLayout();
+            }));
+        }
 
-        String sendLabel = tr("jea.ui.send");
-        int sendW = Math.max(54, this.font.width(sendLabel) + 16);
-        this.addRenderableWidget(ModernButton.of(padX + innerW - sendW - 4, barY, sendW, 17, sendLabel, ModernButton.Style.PRIMARY, this::sendChatPrompt));
+        this.addRenderableWidget(ModernButton.of(sendX, barY, sendW, 17, sendLabel, ModernButton.Style.PRIMARY, this::sendChatPrompt));
     }
 
     private void submitQuickStarter(String prompt) {
@@ -490,12 +534,15 @@ public class JeaMainScreen extends Screen {
         int cx = padX + 4;
         this.craftItemInput = new EditBox(this.font, cx, contentTop + 4, itemInputW, 16, Component.literal("Item ID"));
         this.craftItemInput.setMaxLength(120);
-        this.craftItemInput.setValue(initialCraftItem.isEmpty() ? "minecraft:piston" : initialCraftItem);
+        String craftItemVal = !this.pendingCraftItemDraft.isEmpty()
+                ? this.pendingCraftItemDraft
+                : (initialCraftItem.isEmpty() ? "minecraft:piston" : initialCraftItem);
+        this.craftItemInput.setValue(craftItemVal);
         this.addRenderableWidget(this.craftItemInput);
         cx += itemInputW + 4;
 
         this.craftCountInput = new EditBox(this.font, cx, contentTop + 4, qtyW, 16, Component.literal("Qty"));
-        this.craftCountInput.setValue("1");
+        this.craftCountInput.setValue(this.pendingCraftCountDraft.isEmpty() ? "1" : this.pendingCraftCountDraft);
         this.addRenderableWidget(this.craftCountInput);
         cx += qtyW + 4;
 
@@ -841,8 +888,43 @@ public class JeaMainScreen extends Screen {
             setStatus("Copied MCP config (http://127.0.0.1:" + JeaClientConfig.MCP_PORT.get() + "/mcp) to clipboard!", 0xFF34D399);
         }));
 
+        int curSteps = JeaClientConfig.MAX_AGENT_STEPS.get();
+        int stepsX = innerW >= 456 ? padX + 182 : padX;
+        int stepsY = innerW >= 456 ? bottomY : bottomY - 24;
+        this.addRenderableWidget(ModernButton.of(stepsX, stepsY, 72, 20, "Steps: " + curSteps, ModernButton.Style.CHIP, () -> {
+            int nextSteps = nextAgentStepPreset(JeaClientConfig.MAX_AGENT_STEPS.get());
+            JeaClientConfig.MAX_AGENT_STEPS.set(nextSteps);
+            setStatus("Max tool steps set to " + nextSteps + ".", 0xFF60A5FA);
+            rebuildLayout();
+        }));
+
         this.addRenderableWidget(ModernButton.of(padX + innerW - 196, bottomY, 86, 20, tr("jea.ui.save"), ModernButton.Style.SECONDARY, this::saveSettings));
         this.addRenderableWidget(ModernButton.of(padX + innerW - 106, bottomY, 106, 20, tr("jea.ui.test_connection"), ModernButton.Style.PRIMARY, this::testConnectionAsync));
+
+        // Persisted Auto-Compress / Handover ON/OFF toggle (placed cleanly on row above bottom bar without moving existing buttons)
+        boolean autoCompress = JeaClientConfig.isAutoCompressChatEnabled();
+        String autoCompressLabel = tr("jea.ui.auto_compress", autoCompress ? tr("jea.ui.on") : tr("jea.ui.off"));
+        int autoCompressW = Math.max(118, this.font.width(autoCompressLabel) + 14);
+        int autoCompressX = innerW >= 456 ? padX : padX + 76;
+        int autoCompressY = bottomY - 24;
+        this.addRenderableWidget(ModernButton.of(autoCompressX, autoCompressY, autoCompressW, 18,
+                autoCompressLabel,
+                autoCompress ? ModernButton.Style.NAV_ACTIVE : ModernButton.Style.CHIP, () -> {
+                    boolean next = !autoCompress;
+                    JeaClientConfig.AUTO_COMPRESS_CHAT.set(next);
+                    setStatus(tr("jea.ui.auto_compress", next ? tr("jea.ui.on") : tr("jea.ui.off")), 0xFF60A5FA);
+                    rebuildLayout();
+                }));
+    }
+
+    private static int nextAgentStepPreset(int current) {
+        int[] presets = {6, 10, 15, 20};
+        for (int preset : presets) {
+            if (preset > current) {
+                return preset;
+            }
+        }
+        return presets[0];
     }
 
     private void initSkillsTab(int contentTop, int contentBottom) {
@@ -1087,6 +1169,7 @@ public class JeaMainScreen extends Screen {
         String text = chatInput.getValue().trim();
         if (text.isEmpty()) return;
         chatInput.setValue("");
+        pendingChatDraft = "";
         TargetInspector.TargetInfo target = attachLookTarget
                 ? TargetInspector.inspectPlayerLook(Minecraft.getInstance().player, JeaClientConfig.INSPECT_REACH.get())
                 : null;
@@ -1103,6 +1186,8 @@ public class JeaMainScreen extends Screen {
         } catch (NumberFormatException ignored) {
         }
         initialCraftItem = itemId;
+        pendingCraftItemDraft = itemId;
+        pendingCraftCountDraft = String.valueOf(qty);
         ClientSessionState.getInstance().computeClientCraftingTree(itemId, qty, subtractStorage);
         scrollOffset = 0;
     }
@@ -1171,14 +1256,30 @@ public class JeaMainScreen extends Screen {
             return true;
         }
         if (mouseX >= left && mouseX < mainX) {
-            int next = Math.max(0, sidebarScrollOffset - (int) delta);
+            // Sidebar is top-anchored: wheel UP (delta > 0) decreases offset, wheel DOWN (delta < 0) increases offset
+            int sideStep = delta > 0 ? Math.max(1, (int) Math.round(delta))
+                    : (delta < 0 ? -Math.max(1, (int) Math.round(-delta)) : 0);
+            int next = Math.max(0, sidebarScrollOffset - sideStep);
             if (next != sidebarScrollOffset) {
                 sidebarScrollOffset = next;
                 rebuildLayout();
             }
             return true;
         }
-        scrollOffset = Math.max(0, scrollOffset - (int) (delta * 2));
+        if (activeTab == 4 && super.mouseScrolled(mouseX, mouseY, scrollX, delta)) {
+            return true;
+        }
+        int step = delta > 0 ? Math.max(1, (int) Math.round(delta * 2))
+                : (delta < 0 ? -Math.max(1, (int) Math.round(-delta * 2)) : 0);
+        if (activeTab == 0) {
+            // Chat is bottom-anchored (startIdx = maxScroll - scrollOffset):
+            // wheel UP (delta > 0) increases scrollOffset to reveal earlier messages
+            scrollOffset = Math.max(0, scrollOffset + step);
+        } else {
+            // Craft, Scripts, and Tutorial are top-anchored (startIdx = scrollOffset):
+            // wheel UP (delta > 0) decreases scrollOffset to reveal earlier lines
+            scrollOffset = Math.max(0, scrollOffset - step);
+        }
         return true;
     }
 
@@ -1217,6 +1318,10 @@ public class JeaMainScreen extends Screen {
         if (currentPending != lastKnownPendingCount) {
             lastKnownPendingCount = currentPending;
             rebuildLayout();
+        }
+        String compNotice = ClientSessionState.getInstance().consumeCompressionNotice();
+        if (!compNotice.isBlank()) {
+            setStatus(compNotice, 0xFF60A5FA);
         }
     }
 
@@ -1276,9 +1381,44 @@ public class JeaMainScreen extends Screen {
             case 6 -> renderTutorialView(g, padX, contentTop, innerW, contentBottom - contentTop);
         }
 
-        // Bottom Status Toast Line
-        if (!statusBanner.isBlank()) {
-            g.text(this.font, this.font.plainSubstrByWidth(statusBanner, innerW),
+        // Bottom Status Toast Line (+ compact Chat Token Progress Bar & Counter on right when in Chat tab)
+        int statusMaxW = innerW;
+        if (activeTab == 0) {
+            int usedTokens = ClientSessionState.getInstance().getUsedContextTokens();
+            int maxTokens = ClientSessionState.getInstance().getMaxContextTokens();
+            double ratio = Math.max(0.0, Math.min(1.0, ContextTokenTracker.usageRatio(usedTokens, maxTokens)));
+            int pct = (int) Math.round(ratio * 100.0);
+            String tokenLabel = ContextTokenTracker.formatCompactTokens(usedTokens)
+                    + " / " + ContextTokenTracker.formatCompactTokens(maxTokens)
+                    + " (" + pct + "%)";
+            int tokenColor = ContextTokenTracker.usageColor(usedTokens, maxTokens);
+            int tokenW = this.font.width(tokenLabel);
+            int labelX = padX + innerW - tokenW;
+            int barW = 58;
+            int barH = 6;
+            int barX = labelX - barW - 6;
+            int barY = top + boxH - 11;
+            if (barX >= padX) {
+                g.fill(barX, barY, barX + barW, barY + barH, COL_BORDER);
+                g.fill(barX + 1, barY + 1, barX + barW - 1, barY + barH - 1, 0xFF0B101A);
+                int innerBarW = barW - 2;
+                int fillW = (int) Math.round(innerBarW * ratio);
+                if (usedTokens > 0 && fillW < 1) {
+                    fillW = 1;
+                }
+                if (fillW > 0) {
+                    g.fill(barX + 1, barY + 1, barX + 1 + fillW, barY + barH - 1, tokenColor);
+                }
+                if (Boolean.TRUE.equals(JeaClientConfig.AUTO_COMPRESS_CHAT.get())) {
+                    int tickX = barX + 1 + (int) Math.round(innerBarW * ContextTokenTracker.AUTO_COMPRESS_THRESHOLD);
+                    g.fill(tickX, barY + 1, tickX + 1, barY + barH - 1, 0xCCCBD5E1);
+                }
+            }
+            g.text(this.font, tokenLabel, labelX, top + boxH - 12, tokenColor, false);
+            statusMaxW = Math.max(0, innerW - tokenW - (barW + 6) - 8);
+        }
+        if (!statusBanner.isBlank() && statusMaxW > 12) {
+            g.text(this.font, this.font.plainSubstrByWidth(statusBanner, statusMaxW),
                     padX, top + boxH - 12, statusBannerColor, false);
         }
 
@@ -1329,30 +1469,44 @@ public class JeaMainScreen extends Screen {
             return;
         }
 
-        // Render message bubbles inside feed area
+        // Render message bubbles inside feed area (with Markdown, Emoji, Inline Item Logos, and Thinking blocks)
         List<BubbleLine> displayLines = new ArrayList<>();
-        int bubbleMaxW = w - 28;
+        int bubbleMaxW = w - 34;
+        boolean showThinking = JeaClientConfig.isShowThinkingEnabled();
         for (LlmModels.ChatMessage msg : history) {
             boolean isUser = msg.role() == LlmModels.Role.USER;
             String content = msg.content() == null ? "" : msg.content();
-            displayLines.add(new BubbleLine(isUser ? "You" : "JEA", isUser, true, null));
-            for (String para : content.split("\\r?\\n")) {
-                if (para.isEmpty()) {
-                    displayLines.add(new BubbleLine("", isUser, false, FormattedCharSequence.EMPTY));
-                } else {
-                    for (FormattedCharSequence seq : this.font.split(Component.literal(para), bubbleMaxW)) {
-                        displayLines.add(new BubbleLine("", isUser, false, seq));
-                    }
+            displayLines.add(new BubbleLine(isUser ? "You" : "JEA", isUser, true, false, null));
+
+            if (!isUser && showThinking && msg.hasThinking()) {
+                displayLines.add(new BubbleLine("Thinking", false, true, true, null));
+                for (RichChatRenderer.RenderedLine rl : RichChatRenderer.layout(this.font, msg.thinking(), bubbleMaxW - 6, COL_MUTED)) {
+                    displayLines.add(new BubbleLine("", false, false, true, rl));
                 }
             }
-            displayLines.add(new BubbleLine("", false, false, null)); // Spacer
+
+            List<RichChatRenderer.RenderedLine> richLines = RichChatRenderer.layout(this.font, content, bubbleMaxW, COL_TEXT);
+            if (richLines.isEmpty()) {
+                displayLines.add(new BubbleLine("", isUser, false, false, RichChatRenderer.RenderedLine.EMPTY));
+            } else {
+                for (RichChatRenderer.RenderedLine rl : richLines) {
+                    displayLines.add(new BubbleLine("", isUser, false, false, rl));
+                }
+            }
+            displayLines.add(new BubbleLine("", false, false, false, null)); // Spacer
         }
         if (state.isBusy()) {
             String dots = ".".repeat((int) ((System.currentTimeMillis() / 350L) % 4));
-            displayLines.add(new BubbleLine("JEA · " + state.getActiveStatus() + dots, false, true, null));
+            displayLines.add(new BubbleLine("JEA · " + state.getActiveStatus() + dots, false, true, false, null));
+            if (showThinking && !state.getLiveThinking().isBlank()) {
+                displayLines.add(new BubbleLine("Thinking", false, true, true, null));
+                for (RichChatRenderer.RenderedLine rl : RichChatRenderer.layout(this.font, state.getLiveThinking(), bubbleMaxW - 6, COL_MUTED)) {
+                    displayLines.add(new BubbleLine("", false, false, true, rl));
+                }
+            }
         }
 
-        int lineH = 11;
+        int lineH = 12;
         int maxVisible = Math.max(1, feedH / lineH);
         int maxScroll = Math.max(0, displayLines.size() - maxVisible);
         if (scrollOffset > maxScroll) scrollOffset = maxScroll;
@@ -1365,15 +1519,29 @@ public class JeaMainScreen extends Screen {
             if (bl.header) {
                 int bx = bl.isUser ? x + 20 : x;
                 int bw = w - 20;
-                g.fill(bx, drawY, bx + bw, drawY + lineH, bl.isUser ? COL_USER_BUBBLE : COL_SURFACE);
-                g.fill(bx, drawY, bx + 2, drawY + lineH, bl.isUser ? 0xFF60A5FA : COL_ACCENT);
-                g.text(this.font, bl.headerText, bx + 6, drawY + 2, bl.isUser ? 0xFF93C5FD : COL_ACCENT, true);
-            } else if (bl.seq != null) {
+                if (bl.thinking) {
+                    g.fill(bx, drawY, bx + bw, drawY + lineH, COL_SURFACE);
+                    g.fill(bx, drawY, bx + 2, drawY + lineH, COL_ACCENT);
+                    g.fill(bx + 6, drawY, bx + bw - 4, drawY + lineH, 0xFF131929);
+                    g.fill(bx + 6, drawY, bx + 8, drawY + lineH, 0xFF818CF8);
+                    g.text(this.font, bl.headerText, bx + 12, drawY + 2, 0xFFA5B4FC, false);
+                } else {
+                    g.fill(bx, drawY, bx + bw, drawY + lineH, bl.isUser ? COL_USER_BUBBLE : COL_SURFACE);
+                    g.fill(bx, drawY, bx + 2, drawY + lineH, bl.isUser ? 0xFF60A5FA : COL_ACCENT);
+                    g.text(this.font, bl.headerText, bx + 6, drawY + 2, bl.isUser ? 0xFF93C5FD : COL_ACCENT, true);
+                }
+            } else if (bl.richLine != null) {
                 int bx = bl.isUser ? x + 20 : x;
                 int bw = w - 20;
                 g.fill(bx, drawY, bx + bw, drawY + lineH, bl.isUser ? COL_USER_BUBBLE : COL_SURFACE);
                 g.fill(bx, drawY, bx + 2, drawY + lineH, bl.isUser ? 0xFF60A5FA : COL_ACCENT);
-                g.text(this.font, bl.seq, bx + 6, drawY + 1, COL_TEXT, false);
+                if (bl.thinking) {
+                    g.fill(bx + 6, drawY, bx + bw - 4, drawY + lineH, 0xFF131929);
+                    g.fill(bx + 6, drawY, bx + 8, drawY + lineH, 0xFF818CF8);
+                    RichChatRenderer.renderLine(g, this.font, bl.richLine, bx + 12, drawY + 2, bubbleMaxW - 6);
+                } else {
+                    RichChatRenderer.renderLine(g, this.font, bl.richLine, bx + 6, drawY + 2, bubbleMaxW);
+                }
             }
             drawY += lineH;
         }
@@ -1391,7 +1559,7 @@ public class JeaMainScreen extends Screen {
         }
     }
 
-    private record BubbleLine(String headerText, boolean isUser, boolean header, FormattedCharSequence seq) {
+    private record BubbleLine(String headerText, boolean isUser, boolean header, boolean thinking, RichChatRenderer.RenderedLine richLine) {
     }
 
     private void renderCraftView(GuiGraphicsExtractor g, int x, int y, int w, int h) {

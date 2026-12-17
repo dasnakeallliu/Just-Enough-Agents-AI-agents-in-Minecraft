@@ -404,7 +404,7 @@ public final class JeaToolRegistry {
             }
         });
 
-        // 10. Check storage
+        // 10. Check storage (targeted lookup)
         tools.add(new AgentTool() {
             @Override
             public LlmModels.ToolDefinition definition() {
@@ -436,17 +436,40 @@ public final class JeaToolRegistry {
             }
         });
 
+        // 10b. Stock Summary (bounded stock conclude across Inventory, Modded Storage > Chests, ignoring Lootr)
+        tools.add(new AgentTool() {
+            @Override
+            public LlmModels.ToolDefinition definition() {
+                return new LlmModels.ToolDefinition(
+                        "stock_summary",
+                        "Summarizes Player Inventory, Modded Storage (AE2/RS/Occultism/QIO prioritized over chests), and Nearby Chests (ignoring Lootr) with a strict entry cap (default 30, hard max 60).",
+                        List.of(
+                                new LlmModels.ToolParameter("limit", "integer", "Max total item entries to list (default 30, hard max 60)", false),
+                                new LlmModels.ToolParameter("filter", "string", "Optional item ID or modid substring filter", false)
+                        )
+                );
+            }
+
+            @Override
+            public String execute(JsonObject args) {
+                int limit = args.has("limit") ? args.get("limit").getAsInt() : StorageAggregator.DEFAULT_STOCK_SUMMARY_LIMIT;
+                String filter = args.has("filter") ? args.get("filter").getAsString() : "";
+                StorageAggregator.StorageSnapshot snap = StorageAggregator.collect(playerSupplier.get(), storageScanRadius);
+                return StorageAggregator.summarizeStock(snap, filter, limit);
+            }
+        });
+
         // 11. Propose .mcfunction script (staged for safety approval)
         tools.add(new AgentTool() {
             @Override
             public LlmModels.ToolDefinition definition() {
                 return new LlmModels.ToolDefinition(
                         "propose_mcfunction",
-                        "Stages a Minecraft 1.20.1 .mcfunction datapack script for player safety review and 1-click approval before writing to disk.",
+                        "Stages a Minecraft 1.21.1 .mcfunction datapack script for player safety review and 1-click approval before writing to disk.",
                         List.of(
                                 new LlmModels.ToolParameter("file_name", "string", "Relative function file name, e.g. 'build_bridge.mcfunction'", true),
                                 new LlmModels.ToolParameter("description", "string", "Short description of what this function does", true),
-                                new LlmModels.ToolParameter("commands", "string", "Newline-separated Minecraft 1.20.1 commands (no leading slash required)", true)
+                                new LlmModels.ToolParameter("commands", "string", "Newline-separated Minecraft 1.21.1 commands (no leading slash required)", true)
                         )
                 );
             }
@@ -475,7 +498,7 @@ public final class JeaToolRegistry {
             public LlmModels.ToolDefinition definition() {
                 return new LlmModels.ToolDefinition(
                         "propose_command",
-                        "Stages one or more Minecraft 1.20.1 commands for player safety review and 1-click OP-gated approval before execution.",
+                        "Stages one or more Minecraft 1.21.1 commands for player safety review and 1-click OP-gated approval before execution.",
                         List.of(
                                 new LlmModels.ToolParameter("description", "string", "Short description of what these commands do", true),
                                 new LlmModels.ToolParameter("commands", "string", "Newline-separated Minecraft commands", true)
@@ -642,7 +665,7 @@ public final class JeaToolRegistry {
             public LlmModels.ToolDefinition definition() {
                 return new LlmModels.ToolDefinition(
                         "inspect_ore_dictionary",
-                        "Queries Minecraft 1.20.1 Forge Ore Dictionary (Item & Block Tags like #forge:ores/osmium, #forge:ingots/steel, #minecraft:planks) by item ID or tag keyword, showing all OreDict equivalents.",
+                        "Queries Minecraft 1.21.1 NeoForge Tags & Ore Dictionary (Item & Block Tags like #c:ores/osmium, #c:ingots/steel, #minecraft:planks) by item ID or tag keyword, showing all tag equivalents.",
                         List.of(
                                 new LlmModels.ToolParameter("query", "string", "Item ID (e.g. 'minecraft:iron_ingot') or tag keyword (e.g. 'forge:ores/uranium', 'ingots/copper')", true),
                                 new LlmModels.ToolParameter("limit", "integer", "Max matching tags to return (default 15, max 30)", false)
@@ -664,7 +687,7 @@ public final class JeaToolRegistry {
             public LlmModels.ToolDefinition definition() {
                 return new LlmModels.ToolDefinition(
                         "inspect_worldgen",
-                        "Queries live Minecraft 1.20.1 world generation registries (PlacedFeatures, OreConfiguration, Biomes, Structures) for vanilla and modded ore Y-levels, vein sizes, chunk counts, biomes, and structures.",
+                        "Queries live Minecraft 1.21.1 world generation registries (PlacedFeatures, OreConfiguration, Biomes, Structures) for vanilla and modded ore Y-levels, vein sizes, chunk counts, biomes, and structures.",
                         List.of(
                                 new LlmModels.ToolParameter("query", "string", "Ore, block, feature, or structure keyword (e.g. 'diamond', 'osmium', 'uranium', 'ancient_debris', 'village')", true),
                                 new LlmModels.ToolParameter("limit", "integer", "Max features to return (default 10, max 15)", false)
@@ -762,7 +785,7 @@ public final class JeaToolRegistry {
             public LlmModels.ToolDefinition definition() {
                 return new LlmModels.ToolDefinition(
                         "inspect_loot_tables",
-                        "Inspects Minecraft 1.20.1 vanilla, modded, and datapack loot tables & drops (mob drops, block drops, chest loot, fishing, piglin bartering, and KubeJS/LootJS scripts). Supports both forward lookup (what does a mob/block/chest drop?) and reverse lookup (which mobs/blocks/chests drop an item?).",
+                        "Inspects Minecraft 1.21.1 vanilla, modded, and datapack loot tables & drops (mob drops, block drops, chest loot, fishing, piglin bartering, and KubeJS/LootJS scripts). Supports both forward lookup (what does a mob/block/chest drop?) and reverse lookup (which mobs/blocks/chests drop an item?).",
                         List.of(
                                 new LlmModels.ToolParameter("query", "string", "Mob, block, chest, loot table ID, or item keyword (e.g. 'wither_skeleton', 'diamond_ore', 'end_city_treasure', 'blaze_rod', 'nether_star')", true),
                                 new LlmModels.ToolParameter("mode", "string", "Search mode: 'auto' (default, searches both table IDs and dropped items), 'table' (by mob/block/chest name), or 'item' (reverse lookup: what drops this item?)", false),
@@ -932,8 +955,12 @@ public final class JeaToolRegistry {
         }
 
         // Filter out any tools disabled by the modpack creator in config/justenoughagents-modpack.toml
-        tools.removeIf(t -> t != null && t.definition() != null
-                && com.justenoughagents.config.JeaModpackConfig.isToolDisabled(t.definition().name()));
+        tools.removeIf(t -> t == null || t.definition() == null
+                || com.justenoughagents.config.JeaModpackConfig.isToolDisabled(t.definition().name()));
+
+        // Deduplicate by tool name (case-insensitive) to guarantee zero duplicate tool registrations
+        java.util.Set<String> seenNames = new java.util.LinkedHashSet<>();
+        tools.removeIf(t -> !seenNames.add(t.definition().name().toLowerCase(Locale.ROOT)));
 
         return tools;
     }

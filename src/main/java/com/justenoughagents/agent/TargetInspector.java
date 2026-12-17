@@ -40,6 +40,68 @@ public final class TargetInspector {
             String nbtSummary,
             ItemStack iconStack
     ) {
+        /**
+         * Short, player-friendly 1-line summary (name + mod + brief context, no raw NBT/tag dumps).
+         * Used in visible chat attachments and Sight HUD. Deep NBT/tags remain in {@link #toPromptContext()} via `inspect_target`.
+         */
+        public String toShortSummary() {
+            StringBuilder sb = new StringBuilder();
+            if (isEntity) {
+                sb.append(displayName).append(" (").append(modId).append(")");
+            } else {
+                sb.append(displayName).append(" (").append(registryId).append(", ").append(modId).append(")");
+            }
+            if (blockPos != null) {
+                sb.append(" [").append(blockPos.getX()).append(", ")
+                        .append(blockPos.getY()).append(", ").append(blockPos.getZ()).append("]");
+            }
+            String brief = extractBriefContextLine();
+            if (!brief.isEmpty()) {
+                sb.append(" — ").append(brief);
+            }
+            String out = sb.toString();
+            return out.length() > 160 ? out.substring(0, 157) + "..." : out;
+        }
+
+        private String extractBriefContextLine() {
+            if (isEntity && properties != null && properties.containsKey("health")) {
+                return "HP " + properties.get("health");
+            }
+            if (properties != null && "hovered_item_gui".equals(properties.get("source"))) {
+                String cnt = properties.get("stackCount");
+                return cnt != null ? "x" + cnt + " (GUI item)" : "GUI item";
+            }
+            if (blockPos != null || isEntity) {
+                try {
+                    String jade = com.justenoughagents.client.compat.JadeCompat.getRecentJadeContext();
+                    if (jade != null && !jade.isBlank()) {
+                        for (String rawLine : jade.split("\\r?\\n")) {
+                            String trimmed = rawLine.trim();
+                            if (!trimmed.isEmpty()
+                                    && !trimmed.equalsIgnoreCase(displayName)
+                                    && !trimmed.equalsIgnoreCase(modId)
+                                    && !trimmed.contains("[K]")) {
+                                return trimmed.length() > 64 ? trimmed.substring(0, 61) + "..." : trimmed;
+                            }
+                        }
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+            if (properties != null && !properties.isEmpty()) {
+                List<String> briefProps = new ArrayList<>();
+                for (Map.Entry<String, String> e : properties.entrySet()) {
+                    if ("uuid".equals(e.getKey()) || "source".equals(e.getKey())) continue;
+                    briefProps.add(e.getKey() + "=" + e.getValue());
+                    if (briefProps.size() >= 2) break;
+                }
+                if (!briefProps.isEmpty()) {
+                    return String.join(", ", briefProps);
+                }
+            }
+            return "";
+        }
+
         public String toPromptContext() {
             StringBuilder sb = new StringBuilder();
             sb.append(isEntity ? "Entity: " : "Block: ").append(displayName)

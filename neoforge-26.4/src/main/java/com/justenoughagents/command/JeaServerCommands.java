@@ -109,7 +109,7 @@ public final class JeaServerCommands {
         );
 
         String fullPrompt = target != null
-                ? "[Looked-At Context]\n" + target.toPromptContext() + "\n\n[User Question]\n" + prompt
+                ? "[Looking at: " + target.toShortSummary() + "]\n(Call `inspect_target` if you need full NBT, blockstate properties, tags, or Jade data.)\n\n" + prompt
                 : prompt;
 
         source.sendSuccess(() -> Component.literal("[JEA] Asking " + type.getDisplayName() + " (" + config.model() + ")..."), false);
@@ -127,7 +127,7 @@ public final class JeaServerCommands {
                 config,
                 List.of(LlmModels.ChatMessage.user(fullPrompt)),
                 tools,
-                6,
+                JeaServerConfig.MAX_AGENT_STEPS.get(),
                 null,
                 null
         ).thenAccept(answer -> server.execute(() -> {

@@ -35,26 +35,41 @@ public final class LlmModels {
             String content,
             List<ToolCall> toolCalls,
             String toolCallId,
-            String toolName
+            String toolName,
+            String thinking
     ) {
+        public ChatMessage(Role role, String content, List<ToolCall> toolCalls, String toolCallId, String toolName) {
+            this(role, content, toolCalls, toolCallId, toolName, null);
+        }
+
         public static ChatMessage system(String content) {
-            return new ChatMessage(Role.SYSTEM, content, List.of(), null, null);
+            return new ChatMessage(Role.SYSTEM, content, List.of(), null, null, null);
         }
 
         public static ChatMessage user(String content) {
-            return new ChatMessage(Role.USER, content, List.of(), null, null);
+            return new ChatMessage(Role.USER, content, List.of(), null, null, null);
         }
 
         public static ChatMessage assistant(String content) {
-            return new ChatMessage(Role.ASSISTANT, content, List.of(), null, null);
+            return new ChatMessage(Role.ASSISTANT, content, List.of(), null, null, null);
+        }
+
+        public static ChatMessage assistant(String content, String thinking) {
+            return new ChatMessage(Role.ASSISTANT, content, List.of(), null, null,
+                    (thinking == null || thinking.isBlank()) ? null : thinking);
         }
 
         public static ChatMessage assistantWithTools(String content, List<ToolCall> calls) {
-            return new ChatMessage(Role.ASSISTANT, content == null ? "" : content, calls == null ? List.of() : List.copyOf(calls), null, null);
+            return new ChatMessage(Role.ASSISTANT, content == null ? "" : content, calls == null ? List.of() : List.copyOf(calls), null, null, null);
+        }
+
+        public static ChatMessage assistantWithTools(String content, List<ToolCall> calls, String thinking) {
+            return new ChatMessage(Role.ASSISTANT, content == null ? "" : content, calls == null ? List.of() : List.copyOf(calls), null, null,
+                    (thinking == null || thinking.isBlank()) ? null : thinking);
         }
 
         public static ChatMessage toolResult(String toolCallId, String toolName, String content) {
-            return new ChatMessage(Role.TOOL, content == null ? "" : content, List.of(), toolCallId, toolName);
+            return new ChatMessage(Role.TOOL, content == null ? "" : content, List.of(), toolCallId, toolName, null);
         }
     }
 
@@ -173,10 +188,51 @@ public final class LlmModels {
             String text,
             List<ToolCall> toolCalls,
             String finishReason,
-            Map<String, Object> metadata
+            Map<String, Object> metadata,
+            String thinking
     ) {
+        public LlmResponse(String text, List<ToolCall> toolCalls, String finishReason, Map<String, Object> metadata) {
+            this(text, toolCalls, finishReason, metadata, "");
+        }
+
         public boolean hasToolCalls() {
             return toolCalls != null && !toolCalls.isEmpty();
+        }
+
+        public boolean hasThinking() {
+            return thinking != null && !thinking.isBlank();
+        }
+
+        public int promptTokens() {
+            if (metadata == null || metadata.isEmpty()) {
+                return -1;
+            }
+            for (String key : List.of("prompt_tokens", "promptTokenCount", "input_tokens")) {
+                Object val = metadata.get(key);
+                if (val instanceof Number num) {
+                    int n = num.intValue();
+                    if (n > 0) {
+                        return n;
+                    }
+                }
+            }
+            return -1;
+        }
+
+        public int completionTokens() {
+            if (metadata == null || metadata.isEmpty()) {
+                return -1;
+            }
+            for (String key : List.of("completion_tokens", "candidatesTokenCount", "output_tokens")) {
+                Object val = metadata.get(key);
+                if (val instanceof Number num) {
+                    int n = num.intValue();
+                    if (n > 0) {
+                        return n;
+                    }
+                }
+            }
+            return -1;
         }
     }
 }

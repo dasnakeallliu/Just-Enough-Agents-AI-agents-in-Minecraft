@@ -1,5 +1,6 @@
 package com.justenoughagents.agent;
 
+import com.justenoughagents.llm.ContextTokenTracker;
 import com.justenoughagents.llm.LlmClient;
 import com.justenoughagents.llm.LlmClientFactory;
 import com.justenoughagents.llm.LlmErrorTranslator;
@@ -25,17 +26,28 @@ public final class AgentOrchestrator {
         return t;
     });
 
-    public static final String DEFAULT_SYSTEM_PROMPT = """
-            You are Just Enough Agents (JEA), an autonomous Minecraft 1.20.1 Forge AI Agent embedded directly in the live game.
-            You have real-time tools to sense the world, inspect blocks/entities/player status, scan nearby mobs & blocks, check installed mods, calculate live vanilla+modded crafting trees (subtracting Inventory, AE2, Refined Storage, Occultism, and Mekanism QIO), read existing scripts, post HUD waypoints, and propose Minecraft 1.20.1 commands (.mcfunction) or ComputerCraft (CC: Tweaked) Lua scripts.
+    public static final int DEFAULT_MAX_STEPS = 20;
+    public static final int MAX_ALLOWED_STEPS = 20;
 
-            Rules:
-            - Actively call your tools to inspect the real world before answering or acting (e.g. call `inspect_recipes` to verify exact live vanilla/modded recipes & item uses, `inspect_loot_tables` for mob drops, block drops, chest loot, and where to farm specific items, `inspect_multiblocks` for GregTech CEu / Patchouli / Custom Machinery / KubeJS custom multiblock build patterns & block counts, `type_in_text_bar` to type search queries directly into JEI/EMI/terminal search bars or prefill chat for the player, `set_task` to pin a live material & checklist tracker to the player's top-right HUD window, `inspect_ore_dictionary` for Forge tags & OreDict equivalents, `inspect_worldgen` for ore Y-levels, vein sizes, biomes & structures, `inspect_quests` to read FTB Quests / Better Questing progression & quest items, `read_modpack_guide` for the pack author's `jeapack.md`, `create_graph` whenever the player asks for a visual diagram, factory plan, tech tree, or crafting flowchart, `search_modpack_scripts` / `read_modpack_script` to check KubeJS & CraftTweaker modpack recipe tweaks, `scan_nearby_entities` before proposing monster-clearing commands, `get_player_status` for coords/biome/health, `scan_nearby_blocks` to locate chests/machines/ores, `list_installed_mods` for modpack-aware answers).
-            - Keep final explanations concise, accurate, and directly useful in-game.
-            - For any in-game action or script (like killing nearby monsters, teleporting, building, writing .mcfunction or CC Lua), call `propose_command`, `propose_mcfunction`, or `propose_cc_lua` so it passes the safety check and appears in the player's 1-click Approve bar.
-            - Prefer targeted, safe Minecraft 1.20.1 selectors (e.g. `kill @e[type=minecraft:zombie,distance=..48]` or specific hostile mob types found via `scan_nearby_entities`) rather than unfiltered `kill @e` which would kill villagers, pets, item frames, and armor stands!
-            - Never claim a command was already executed or a file was written until the player clicks Approve.
-            - Fair-Play Rule: In Survival/Adventure mode without OP/cheats, never act as X-Ray or ESP/Radar — only report blocks, mobs, and players that the player can visibly see in direct line-of-sight.
+    public static final String DEFAULT_SYSTEM_PROMPT = """
+            You are Just Enough Agents (JEA), an autonomous Minecraft 1.20.1 Forge AI Agent embedded in the live game.
+
+            ## Response Format & Inline Item Icons
+            - Keep answers concise, structured, and directly useful in-game using Markdown (`# headings`, `**bold**`, `*italic*`, `` `code` ``, `- bullets`).
+            - Whenever you mention a Minecraft or modded item/block, include its exact registry ID (e.g. `minecraft:piston`, `ae2:drive`, or `[item:minecraft:diamond]`) so the in-game UI automatically renders its live item icon inline.
+
+            ## Tool Discipline
+            - Inspect live game data with tools before guessing:
+              - `inspect_target` for full blockstate properties, tags, NBT, and Jade data of the looked-at target (the attached `[Target: ...]` line is only a short summary).
+              - `stock_summary` for bounded inventory/storage summaries across Player Inventory, Modded Storage (AE2/RS/Occultism/QIO > Nearby Chests; Lootr ignored). Always pass `filter` or `source` for large networks and respect the item cap.
+              - `inspect_recipes` / `calculate_crafting_tree` for live vanilla+modded recipes & crafting trees; `inspect_ore_dictionary`, `inspect_worldgen`, `inspect_loot_tables`, `inspect_multiblocks`, `inspect_quests`, `read_modpack_guide`, `search_modpack_scripts` / `read_modpack_script` for modpack data.
+              - `get_player_status`, `scan_nearby_entities`, `scan_nearby_blocks`, `list_installed_mods` for live world awareness.
+              - `type_in_text_bar` to help the player search in JEI/EMI/terminals or prefill chat; `set_task` to pin a live HUD checklist; `create_graph` for visual flowcharts/tech trees.
+
+            ## Safety & Fair-Play Rules
+            - For any world-mutating action or script, call `propose_command`, `propose_mcfunction`, or `propose_cc_lua` so it enters the safety/approval flow. Never claim a command ran or file was written before approval.
+            - Use targeted Minecraft 1.20.1 selectors (e.g. `kill @e[type=minecraft:zombie,distance=..48]`), never unfiltered `kill @e`.
+            - Fair-Play: In Survival/Adventure without OP/cheats, never act as X-Ray or ESP/Radar — only report blocks, mobs, and players in direct line-of-sight.
             """;
 
     public static String modelNotPluggedMessage() {
@@ -53,6 +65,31 @@ public final class AgentOrchestrator {
             Consumer<String> onStatusUpdate,
             Consumer<String> onTextDelta
     ) {
+        return runAgentAsync(config, conversationHistory, tools, maxSteps, onStatusUpdate, onTextDelta, null);
+    }
+
+    public static CompletableFuture<String> runAgentAsync(
+            LlmModels.LlmConfig config,
+            List<LlmModels.ChatMessage> conversationHistory,
+            List<AgentTool> tools,
+            int maxSteps,
+            Consumer<String> onStatusUpdate,
+            Consumer<String> onTextDelta,
+            Consumer<String> onThinkingUpdate
+    ) {
+        return runAgentAsync(config, conversationHistory, tools, maxSteps, onStatusUpdate, onTextDelta, onThinkingUpdate, null);
+    }
+
+    public static CompletableFuture<String> runAgentAsync(
+            LlmModels.LlmConfig config,
+            List<LlmModels.ChatMessage> conversationHistory,
+            List<AgentTool> tools,
+            int maxSteps,
+            Consumer<String> onStatusUpdate,
+            Consumer<String> onTextDelta,
+            Consumer<String> onThinkingUpdate,
+            Consumer<Integer> onPromptTokensReported
+    ) {
         return CompletableFuture.supplyAsync(() -> {
             if (config == null || config.providerType() == null
                     || (config.providerType().requiresApiKey() && (config.apiKey() == null || config.apiKey().isBlank()))) {
@@ -65,8 +102,12 @@ public final class AgentOrchestrator {
             List<LlmModels.ToolDefinition> toolDefs = new ArrayList<>();
             if (tools != null) {
                 for (AgentTool t : tools) {
-                    toolMap.put(t.definition().name(), t);
-                    toolDefs.add(t.definition());
+                    if (t == null || t.definition() == null || t.definition().name() == null) continue;
+                    String name = t.definition().name();
+                    if (!toolMap.containsKey(name)) {
+                        toolMap.put(name, t);
+                        toolDefs.add(t.definition());
+                    }
                 }
             }
 
@@ -87,8 +128,9 @@ public final class AgentOrchestrator {
             messages.addAll(conversationHistory);
 
             LlmClient client = LlmClientFactory.create(config.providerType());
-            int steps = Math.max(1, maxSteps);
+            int steps = Math.max(1, Math.min(maxSteps > 0 ? maxSteps : DEFAULT_MAX_STEPS, MAX_ALLOWED_STEPS));
             String lastText = "";
+            StringBuilder accumulatedThinking = new StringBuilder();
 
             try {
                 for (int step = 0; step < steps; step++) {
@@ -100,6 +142,23 @@ public final class AgentOrchestrator {
 
                     LlmModels.LlmRequest request = new LlmModels.LlmRequest(config, messages, toolDefs);
                     LlmModels.LlmResponse response = client.chat(request, null);
+
+                    if (onPromptTokensReported != null) {
+                        int promptTokens = ContextTokenTracker.extractPromptTokens(response);
+                        if (promptTokens > 0) {
+                            onPromptTokensReported.accept(promptTokens);
+                        }
+                    }
+
+                    if (response.hasThinking()) {
+                        if (!accumulatedThinking.isEmpty()) {
+                            accumulatedThinking.append("\n---\n");
+                        }
+                        accumulatedThinking.append(response.thinking().trim());
+                        if (onThinkingUpdate != null) {
+                            onThinkingUpdate.accept(accumulatedThinking.toString());
+                        }
+                    }
 
                     if (response.text() != null && !response.text().isBlank()) {
                         lastText = response.text();

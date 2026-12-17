@@ -122,4 +122,81 @@ class LlmPayloadSerializationTest {
         assertTrue(resp.hasToolCalls());
         assertEquals("minecraft:piston", resp.toolCalls().get(0).arguments().get("item_id").getAsString());
     }
+
+    @Test
+    void capturesThinkingAcrossOpenAiGeminiAndAnthropic() throws Exception {
+        // 1. OpenAI-compatible reasoning_content + <think> fallback
+        OpenAiCompatibleClient openAi = new OpenAiCompatibleClient(LlmClientFactory.sharedHttpClient());
+        String deepSeekResp = """
+                {
+                  "choices": [{
+                    "finish_reason": "stop",
+                    "message": {
+                      "role": "assistant",
+                      "reasoning_content": "Check recipe for minecraft:piston first.",
+                      "content": "Craft minecraft:piston with cobblestone and iron."
+                    }
+                  }]
+                }
+                """;
+        LlmModels.LlmResponse dsParsed = openAi.parseResponseBody(deepSeekResp);
+        assertTrue(dsParsed.hasThinking());
+        assertEquals("Check recipe for minecraft:piston first.", dsParsed.thinking());
+        assertEquals("Craft minecraft:piston with cobblestone and iron.", dsParsed.text());
+
+        String ollamaThinkResp = """
+                {
+                  "choices": [{
+                    "finish_reason": "stop",
+                    "message": {
+                      "role": "assistant",
+                      "content": "<think>Step 1: verify ingredients.</think>Use 1 iron ingot."
+                    }
+                  }]
+                }
+                """;
+        LlmModels.LlmResponse ollamaParsed = openAi.parseResponseBody(ollamaThinkResp);
+        assertEquals("Step 1: verify ingredients.", ollamaParsed.thinking());
+        assertEquals("Use 1 iron ingot.", ollamaParsed.text());
+
+        // 2. Gemini thought parts + includeThoughts request flag
+        GeminiClient gemini = new GeminiClient(LlmClientFactory.sharedHttpClient());
+        JsonObject gemReq = gemini.buildRequestBody(sampleRequest(LlmProviderType.GEMINI));
+        assertTrue(gemReq.getAsJsonObject("generationConfig")
+                .getAsJsonObject("thinkingConfig")
+                .get("includeThoughts").getAsBoolean());
+
+        String gemResp = """
+                {
+                  "candidates": [{
+                    "finishReason": "STOP",
+                    "content": {
+                      "role": "model",
+                      "parts": [
+                        { "thought": true, "text": "Analyzing crafting tree..." },
+                        { "text": "Here is your answer." }
+                      ]
+                    }
+                  }]
+                }
+                """;
+        LlmModels.LlmResponse gemParsed = gemini.parseResponseBody(gemResp);
+        assertEquals("Analyzing crafting tree...", gemParsed.thinking());
+        assertEquals("Here is your answer.", gemParsed.text());
+
+        // 3. Anthropic thinking blocks
+        AnthropicClient anthropic = new AnthropicClient(LlmClientFactory.sharedHttpClient());
+        String claudeResp = """
+                {
+                  "stop_reason": "end_turn",
+                  "content": [
+                    { "type": "thinking", "thinking": "Let me inspect stock_summary." },
+                    { "type": "text", "text": "You have 64 iron." }
+                  ]
+                }
+                """;
+        LlmModels.LlmResponse claudeParsed = anthropic.parseResponseBody(claudeResp);
+        assertEquals("Let me inspect stock_summary.", claudeParsed.thinking());
+        assertEquals("You have 64 iron.", claudeParsed.text());
+    }
 }

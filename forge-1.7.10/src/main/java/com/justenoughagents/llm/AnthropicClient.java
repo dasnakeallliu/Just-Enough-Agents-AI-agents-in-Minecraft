@@ -118,6 +118,7 @@ public class AnthropicClient implements LlmClient {
         String stopReason = root.has("stop_reason") && !root.get("stop_reason").isJsonNull()
                 ? root.get("stop_reason").getAsString() : "end_turn";
         StringBuilder text = new StringBuilder();
+        StringBuilder thinking = new StringBuilder();
         List<LlmModels.ToolCall> toolCalls = new ArrayList<LlmModels.ToolCall>();
 
         if (root.has("content") && root.get("content").isJsonArray()) {
@@ -125,7 +126,10 @@ public class AnthropicClient implements LlmClient {
             for (int i = 0; i < arr.size(); i++) {
                 JsonObject block = arr.get(i).getAsJsonObject();
                 String type = block.has("type") ? block.get("type").getAsString() : "";
-                if ("text".equals(type) && block.has("text")) {
+                if ("thinking".equals(type) && block.has("thinking") && !block.get("thinking").isJsonNull()) {
+                    if (thinking.length() > 0) thinking.append("\n");
+                    thinking.append(block.get("thinking").getAsString());
+                } else if ("text".equals(type) && block.has("text") && !block.get("text").isJsonNull()) {
                     text.append(block.get("text").getAsString());
                 } else if ("tool_use".equals(type)) {
                     String id = block.has("id") ? block.get("id").getAsString() : "toolu_" + i;
@@ -136,7 +140,21 @@ public class AnthropicClient implements LlmClient {
                 }
             }
         }
-        return new LlmModels.LlmResponse(text.toString(), toolCalls, stopReason, Collections.<String, Object>emptyMap());
+        Map<String, Object> metadata = Collections.<String, Object>emptyMap();
+        if (root.has("usage") && root.get("usage").isJsonObject()) {
+            JsonObject usage = root.getAsJsonObject("usage");
+            Map<String, Object> meta = new HashMap<String, Object>();
+            if (usage.has("input_tokens") && !usage.get("input_tokens").isJsonNull()) {
+                meta.put("input_tokens", usage.get("input_tokens").getAsInt());
+            }
+            if (usage.has("output_tokens") && !usage.get("output_tokens").isJsonNull()) {
+                meta.put("output_tokens", usage.get("output_tokens").getAsInt());
+            }
+            if (!meta.isEmpty()) {
+                metadata = Collections.unmodifiableMap(meta);
+            }
+        }
+        return new LlmModels.LlmResponse(text.toString(), toolCalls, stopReason, metadata, thinking.toString());
     }
 
     @Override

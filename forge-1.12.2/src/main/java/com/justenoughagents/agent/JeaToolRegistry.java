@@ -236,7 +236,7 @@ public final class JeaToolRegistry {
             }
         });
 
-        // 8. Check storage
+        // 8. Check storage (targeted filter)
         tools.add(new AgentTool() {
             @Override
             public LlmModels.ToolDefinition definition() {
@@ -256,6 +256,26 @@ public final class JeaToolRegistry {
                     if (++c >= 40) break;
                 }
                 return c == 0 ? sb + "No matching items." : sb.toString().trim();
+            }
+        });
+
+        // 8b. Stock Summary (bounded overview: Player Inventory, Modded Storage AE2/RS > Nearby Chests, ignoring Lootr)
+        tools.add(new AgentTool() {
+            @Override
+            public LlmModels.ToolDefinition definition() {
+                return new LlmModels.ToolDefinition("stock_summary",
+                        "Summarizes top items across Player Inventory, Modded Storage (AE2/RS > chests), and Nearby Chests (ignoring Lootr) with a strict upper limit (default 30, hard max 60).",
+                        Arrays.asList(
+                                new LlmModels.ToolParameter("filter", "string", "Optional substring filter on item ID", false),
+                                new LlmModels.ToolParameter("limit", "integer", "Max items to return (default 30, hard max 60)", false)
+                        ));
+            }
+            @Override
+            public String execute(JsonObject args) {
+                String filter = args.has("filter") ? args.get("filter").getAsString().trim() : "";
+                int limit = args.has("limit") ? args.get("limit").getAsInt() : StorageAggregator.DEFAULT_STOCK_SUMMARY_LIMIT;
+                StorageAggregator.StorageSnapshot snap = StorageAggregator.collect(playerSupplier.get(), storageScanRadius);
+                return StorageAggregator.formatStockSummary(snap, filter, limit);
             }
         });
 
@@ -745,10 +765,15 @@ public final class JeaToolRegistry {
             });
         }
 
-        // Filter disabled tools from modpack config
+        // Filter disabled tools from modpack config and guarantee zero duplicate tool names
         List<AgentTool> filtered = new ArrayList<AgentTool>();
+        java.util.Set<String> seenNames = new java.util.HashSet<String>();
         for (AgentTool t : tools) {
+            if (t == null || t.definition() == null || t.definition().name() == null) continue;
+            String nameKey = t.definition().name().trim().toLowerCase(Locale.ROOT);
+            if (nameKey.isEmpty() || seenNames.contains(nameKey)) continue;
             if (!JeaConfig.isToolDisabled(t.definition().name())) {
+                seenNames.add(nameKey);
                 filtered.add(t);
             }
         }

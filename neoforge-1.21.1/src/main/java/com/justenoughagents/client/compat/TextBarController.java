@@ -1,6 +1,7 @@
 package com.justenoughagents.client.compat;
 
 import com.justenoughagents.client.gui.JeaMainScreen;
+import com.justenoughagents.client.gui.QuickAskScreen;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.events.GuiEventListener;
@@ -59,7 +60,7 @@ public final class TextBarController {
             }
             default -> {
                 // Auto mode: 1) active non-JEA screen EditBox -> 2) JEI search -> 3) EMI search -> 4) Chat bar prefill
-                if (mc.screen != null && !(mc.screen instanceof JeaMainScreen)) {
+                if (mc.screen != null && !(mc.screen instanceof JeaMainScreen) && !(mc.screen instanceof QuickAskScreen)) {
                     String screenRes = tryTypeInActiveScreenBox(mc.screen, text, append, true);
                     if (screenRes != null) {
                         yield screenRes;
@@ -107,12 +108,20 @@ public final class TextBarController {
                 return false;
             }
             Class<?> internal = Class.forName("mezz.jei.common.Internal");
-            Method getOpt = internal.getMethod("getOptionalJeiRuntime");
-            Object opt = getOpt.invoke(null);
-            if (!(opt instanceof Optional<?> optional) || optional.isEmpty()) {
+            Object runtime = null;
+            try {
+                Method getOpt = internal.getMethod("getOptionalJeiRuntime");
+                Object opt = getOpt.invoke(null);
+                if (opt instanceof Optional<?> optional && optional.isPresent()) {
+                    runtime = optional.get();
+                }
+            } catch (NoSuchMethodException ignored) {
+                Method getRt = internal.getMethod("getJeiRuntime");
+                runtime = getRt.invoke(null);
+            }
+            if (runtime == null) {
                 return false;
             }
-            Object runtime = optional.get();
             Method getFilter = runtime.getClass().getMethod("getIngredientFilter");
             Object filter = getFilter.invoke(runtime);
             if (filter == null) return false;

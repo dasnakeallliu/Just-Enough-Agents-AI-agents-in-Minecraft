@@ -131,6 +131,33 @@ public class OpenAiCompatibleClient implements LlmClient {
         if (message.has("content") && !message.get("content").isJsonNull()) {
             text = message.get("content").getAsString();
         }
+        StringBuilder thinking = new StringBuilder();
+        for (String field : List.of("reasoning_content", "reasoning", "thinking")) {
+            if (message.has(field) && !message.get(field).isJsonNull() && message.get(field).isJsonPrimitive()) {
+                String r = message.get(field).getAsString();
+                if (!r.isBlank()) {
+                    if (!thinking.isEmpty()) thinking.append("\n");
+                    thinking.append(r.trim());
+                }
+            }
+        }
+        // Extract inline <think>...</think> blocks emitted by local reasoning models (e.g. Ollama DeepSeek-R1)
+        if (text.contains("<think>") && text.contains("</think>")) {
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?s)<think>(.*?)</think>").matcher(text);
+            StringBuilder cleaned = new StringBuilder();
+            int lastEnd = 0;
+            while (m.find()) {
+                cleaned.append(text, lastEnd, m.start());
+                String inner = m.group(1).trim();
+                if (!inner.isEmpty()) {
+                    if (!thinking.isEmpty()) thinking.append("\n");
+                    thinking.append(inner);
+                }
+                lastEnd = m.end();
+            }
+            cleaned.append(text, lastEnd, text.length());
+            text = cleaned.toString().trim();
+        }
         List<LlmModels.ToolCall> toolCalls = new ArrayList<>();
         if (message.has("tool_calls") && message.get("tool_calls").isJsonArray()) {
             for (JsonElement el : message.getAsJsonArray("tool_calls")) {
@@ -160,7 +187,19 @@ public class OpenAiCompatibleClient implements LlmClient {
                 toolCalls.add(new LlmModels.ToolCall(id, name, args));
             }
         }
-        return new LlmModels.LlmResponse(text, toolCalls, finishReason, Map.of());
+        Map<String, Object> metadata = new java.util.LinkedHashMap<>();
+        if (root.has("usage") && root.get("usage").isJsonObject()) {
+            JsonObject usage = root.getAsJsonObject("usage");
+            for (String key : List.of("prompt_tokens", "completion_tokens", "total_tokens")) {
+                if (usage.has(key) && usage.get(key).isJsonPrimitive()) {
+                    try {
+                        metadata.put(key, usage.get(key).getAsInt());
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
+        }
+        return new LlmModels.LlmResponse(text, toolCalls, finishReason, metadata.isEmpty() ? Map.of() : Map.copyOf(metadata), thinking.toString());
     }
 
     @Override

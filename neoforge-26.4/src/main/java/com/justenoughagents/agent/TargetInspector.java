@@ -40,6 +40,37 @@ public final class TargetInspector {
             String nbtSummary,
             ItemStack iconStack
     ) {
+        /**
+         * Short, player-friendly 1-line summary for chat bubbles and Sight HUD queries.
+         * Deep blockstate properties, tags, NBT, and Jade telemetry remain in {@link #toPromptContext()}
+         * (exposed via the {@code inspect_target} tool).
+         */
+        public String toShortSummary() {
+            StringBuilder sb = new StringBuilder();
+            boolean isHoveredItem = properties != null && "hovered_item_gui".equals(properties.get("source"));
+            if (isHoveredItem) {
+                sb.append("Item: ").append(displayName).append(" (").append(registryId);
+                String cnt = properties.get("stackCount");
+                if (cnt != null && !cnt.isBlank()) {
+                    sb.append(" x").append(cnt);
+                }
+                sb.append(")");
+            } else if (isEntity) {
+                sb.append("Entity: ").append(displayName);
+                String hp = properties != null ? properties.get("health") : null;
+                if (hp != null && !hp.isBlank()) {
+                    sb.append(" (HP ").append(hp).append(")");
+                }
+            } else {
+                sb.append("Block: ").append(displayName).append(" (").append(registryId).append(")");
+                if (blockPos != null) {
+                    sb.append(" at [").append(blockPos.getX()).append(", ")
+                            .append(blockPos.getY()).append(", ").append(blockPos.getZ()).append("]");
+                }
+            }
+            return sb.toString();
+        }
+
         public String toPromptContext() {
             StringBuilder sb = new StringBuilder();
             sb.append(isEntity ? "Entity: " : "Block: ").append(displayName)

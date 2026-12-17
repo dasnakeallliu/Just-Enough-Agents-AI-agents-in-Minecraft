@@ -14,9 +14,11 @@ import net.minecraftforge.items.IItemHandler;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -124,6 +126,77 @@ public final class StorageAggregator {
         if (id.isEmpty()) return;
         Long prev = counts.get(id);
         counts.put(id, (prev == null ? 0L : prev) + stack.getCount());
+    }
+
+    public static final int DEFAULT_STOCK_SUMMARY_LIMIT = 30;
+    public static final int MAX_STOCK_SUMMARY_LIMIT = 60;
+
+    /**
+     * Formats a bounded, priority-ordered stock summary (Player Inventory, Modded Storage AE2/RS > Nearby Chests)
+     * sorted by descending item quantity with a strict upper cap (default 30, hard max 60).
+     */
+    public static String formatStockSummary(StorageSnapshot snap, String filter, int requestedLimit) {
+        if (snap == null || snap.totals().isEmpty()) {
+            return "Stock Summary: No items found in Player Inventory, Modded Storage, or Nearby Containers (Lootr ignored).";
+        }
+        int limit = requestedLimit <= 0 ? DEFAULT_STOCK_SUMMARY_LIMIT
+                : Math.max(1, Math.min(MAX_STOCK_SUMMARY_LIMIT, requestedLimit));
+        String f = filter == null ? "" : filter.trim().toLowerCase(Locale.ROOT);
+
+        List<Map.Entry<String, Long>> matched = new ArrayList<Map.Entry<String, Long>>();
+        for (Map.Entry<String, Long> e : snap.totals().entrySet()) {
+            if (e.getValue() == null || e.getValue().longValue() <= 0L) continue;
+            if (!f.isEmpty() && !e.getKey().toLowerCase(Locale.ROOT).contains(f)) continue;
+            matched.add(e);
+        }
+        Collections.sort(matched, new Comparator<Map.Entry<String, Long>>() {
+            @Override
+            public int compare(Map.Entry<String, Long> a, Map.Entry<String, Long> b) {
+                int cmp = Long.compare(b.getValue().longValue(), a.getValue().longValue());
+                return cmp != 0 ? cmp : a.getKey().compareTo(b.getKey());
+            }
+        });
+
+        StringBuilder sb = new StringBuilder();
+        sb.append("Stock Summary (Sources: ").append(snap.activeSources())
+                .append(" | Matched: ").append(matched.size())
+                .append(" | Showing up to ").append(limit).append("):\n");
+        if (matched.isEmpty()) {
+            sb.append("No matching items for filter '").append(f).append("'.");
+            return sb.toString();
+        }
+        int shown = Math.min(limit, matched.size());
+        for (int i = 0; i < shown; i++) {
+            Map.Entry<String, Long> e = matched.get(i);
+            sb.append(" - ").append(e.getKey()).append(": ").append(e.getValue());
+            Map<String, Long> bySrc = snap.byItemAndSource().get(e.getKey());
+            if (bySrc != null && !bySrc.isEmpty()) {
+                sb.append(" [");
+                int idx = 0;
+                for (Map.Entry<String, Long> se : bySrc.entrySet()) {
+                    if (idx++ > 0) sb.append(", ");
+                    sb.append(shortSourceLabel(se.getKey())).append(": ").append(se.getValue());
+                }
+                sb.append("]");
+            }
+            sb.append("\n");
+        }
+        if (matched.size() > shown) {
+            sb.append("... and ").append(matched.size() - shown)
+                    .append(" more item types (narrow with filter or increase limit up to ")
+                    .append(MAX_STOCK_SUMMARY_LIMIT).append(").");
+        }
+        return sb.toString().trim();
+    }
+
+    private static String shortSourceLabel(String src) {
+        if (src == null) return "Storage";
+        String lower = src.toLowerCase(Locale.ROOT);
+        if (lower.contains("player")) return "Inv";
+        if (lower.contains("ae2") || lower.contains("applied")) return "AE2";
+        if (lower.contains("refined")) return "RS";
+        if (lower.contains("nearby") || lower.contains("chest") || lower.contains("container")) return "Chests";
+        return src;
     }
 
     private static void mergeSource(String srcName, Map<String, Long> items,

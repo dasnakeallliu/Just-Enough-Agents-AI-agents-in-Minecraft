@@ -404,35 +404,28 @@ public final class JeaToolRegistry {
             }
         });
 
-        // 10. Check storage
+        // 10. Stock Summary (bounded overview across Player Inventory, Modded Storage, and Nearby Chests)
         tools.add(new AgentTool() {
             @Override
             public LlmModels.ToolDefinition definition() {
                 return new LlmModels.ToolDefinition(
-                        "check_storage",
-                        "Checks available item counts across Player Inventory, nearby containers, AE2, Refined Storage, Occultism, and Mekanism QIO.",
+                        "stock_summary",
+                        "Summarizes available items across Player Inventory, Modded Storage (AE2, Refined Storage, Occultism, Mekanism QIO — higher priority than chests), and Nearby Chests (Lootr ignored), sorted by count with a strict cap (default 30, hard max 60) so large storage networks never overflow context.",
                         List.of(
-                                new LlmModels.ToolParameter("filter", "string", "Optional item ID or substring filter", false)
+                                new LlmModels.ToolParameter("filter", "string", "Optional item ID or substring filter (e.g. 'iron', 'ae2:', 'ingot')", false),
+                                new LlmModels.ToolParameter("source", "string", "Optional source group: 'all' (default), 'inventory', 'modded', or 'chests'", false),
+                                new LlmModels.ToolParameter("limit", "integer", "Max unique items to list (default 30, hard max 60)", false)
                         )
                 );
             }
 
             @Override
             public String execute(JsonObject args) {
-                String filter = args.has("filter") ? args.get("filter").getAsString().toLowerCase(Locale.ROOT) : "";
+                String filter = args.has("filter") ? args.get("filter").getAsString() : "";
+                String source = args.has("source") ? args.get("source").getAsString() : "all";
+                int limit = args.has("limit") ? args.get("limit").getAsInt() : StorageAggregator.DEFAULT_STOCK_SUMMARY_LIMIT;
                 StorageAggregator.StorageSnapshot snap = StorageAggregator.collect(playerSupplier.get(), storageScanRadius);
-                StringBuilder sb = new StringBuilder();
-                sb.append("Active storage sources: ").append(snap.activeSources().isEmpty() ? "None" : String.join(", ", snap.activeSources())).append("\n");
-                int count = 0;
-                for (Map.Entry<String, Long> e : snap.totals().entrySet()) {
-                    if (!filter.isEmpty() && !e.getKey().toLowerCase(Locale.ROOT).contains(filter)) continue;
-                    sb.append(" - ").append(e.getKey()).append(": ").append(e.getValue()).append("\n");
-                    if (++count >= 40) {
-                        sb.append("... (truncated)\n");
-                        break;
-                    }
-                }
-                return count == 0 ? sb + "No matching items found in accessible storage." : sb.toString();
+                return StorageAggregator.formatStockSummary(snap, filter, source, limit);
             }
         });
 
@@ -931,11 +924,19 @@ public final class JeaToolRegistry {
             });
         }
 
-        // Filter out any tools disabled by the modpack creator in config/justenoughagents-modpack.toml
-        tools.removeIf(t -> t != null && t.definition() != null
-                && com.justenoughagents.config.JeaModpackConfig.isToolDisabled(t.definition().name()));
-
-        return tools;
+        // Filter out any tools disabled by the modpack creator and deduplicate by tool name (zero duplicates)
+        Map<String, AgentTool> deduped = new LinkedHashMap<>();
+        for (AgentTool t : tools) {
+            if (t == null || t.definition() == null || t.definition().name() == null || t.definition().name().isBlank()) {
+                continue;
+            }
+            String name = t.definition().name().trim();
+            if (com.justenoughagents.config.JeaModpackConfig.isToolDisabled(name)) {
+                continue;
+            }
+            deduped.putIfAbsent(name.toLowerCase(Locale.ROOT), t);
+        }
+        return new ArrayList<>(deduped.values());
     }
 
     private static String stageOrAutoExecute(

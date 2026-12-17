@@ -40,6 +40,29 @@ public final class TargetInspector {
             String nbtSummary,
             ItemStack iconStack
     ) {
+        /**
+         * Short, player-friendly look-target summary for HUD & chat prompts.
+         * Full blockstate properties, tags, NBT, and Jade data remain in {@link #toPromptContext()} (used by `inspect_target`).
+         */
+        public String toShortSummary() {
+            StringBuilder sb = new StringBuilder();
+            boolean isHoveredItem = "hovered_item_gui".equals(properties.get("source"));
+            sb.append(isEntity ? "Entity" : (isHoveredItem ? "Item" : "Block"))
+                    .append(": ").append(displayName);
+            if (!isEntity) {
+                sb.append(" (").append(registryId).append(")");
+            }
+            if (isEntity && properties.containsKey("health")) {
+                sb.append(" HP ").append(properties.get("health"));
+            } else if (isHoveredItem && properties.containsKey("stackCount")) {
+                sb.append(" x").append(properties.get("stackCount"));
+            } else if (blockPos != null) {
+                sb.append(" @ [").append(blockPos.getX()).append(", ")
+                        .append(blockPos.getY()).append(", ").append(blockPos.getZ()).append("]");
+            }
+            return sb.toString();
+        }
+
         public String toPromptContext() {
             StringBuilder sb = new StringBuilder();
             sb.append(isEntity ? "Entity: " : "Block: ").append(displayName)

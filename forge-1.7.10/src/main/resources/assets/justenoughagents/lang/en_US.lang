@@ -23,6 +23,7 @@ jea.ui.off=OFF
 jea.ui.new_chat=+ New Chat
 jea.ui.saved_chats=Saved Chats
 jea.ui.sight_hud=Sight HUD: %s
+jea.ui.show_thinking=Show Think: %s
 jea.ui.chat_hint=Message Just Enough Agents... (Enter to send)
 jea.ui.look_target=Look Target: %s
 jea.ui.clear_hud=Clear HUD

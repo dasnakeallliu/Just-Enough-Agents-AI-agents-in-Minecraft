@@ -35,26 +35,49 @@ public final class LlmModels {
             String content,
             List<ToolCall> toolCalls,
             String toolCallId,
-            String toolName
+            String toolName,
+            String thinking
     ) {
+        public ChatMessage(
+                Role role,
+                String content,
+                List<ToolCall> toolCalls,
+                String toolCallId,
+                String toolName
+        ) {
+            this(role, content, toolCalls, toolCallId, toolName, "");
+        }
+
+        public boolean hasThinking() {
+            return thinking != null && !thinking.isBlank();
+        }
+
         public static ChatMessage system(String content) {
-            return new ChatMessage(Role.SYSTEM, content, List.of(), null, null);
+            return new ChatMessage(Role.SYSTEM, content, List.of(), null, null, "");
         }
 
         public static ChatMessage user(String content) {
-            return new ChatMessage(Role.USER, content, List.of(), null, null);
+            return new ChatMessage(Role.USER, content, List.of(), null, null, "");
         }
 
         public static ChatMessage assistant(String content) {
-            return new ChatMessage(Role.ASSISTANT, content, List.of(), null, null);
+            return new ChatMessage(Role.ASSISTANT, content, List.of(), null, null, "");
+        }
+
+        public static ChatMessage assistant(String content, String thinking) {
+            return new ChatMessage(Role.ASSISTANT, content == null ? "" : content, List.of(), null, null, thinking == null ? "" : thinking);
         }
 
         public static ChatMessage assistantWithTools(String content, List<ToolCall> calls) {
-            return new ChatMessage(Role.ASSISTANT, content == null ? "" : content, calls == null ? List.of() : List.copyOf(calls), null, null);
+            return assistantWithTools(content, calls, "");
+        }
+
+        public static ChatMessage assistantWithTools(String content, List<ToolCall> calls, String thinking) {
+            return new ChatMessage(Role.ASSISTANT, content == null ? "" : content, calls == null ? List.of() : List.copyOf(calls), null, null, thinking == null ? "" : thinking);
         }
 
         public static ChatMessage toolResult(String toolCallId, String toolName, String content) {
-            return new ChatMessage(Role.TOOL, content == null ? "" : content, List.of(), toolCallId, toolName);
+            return new ChatMessage(Role.TOOL, content == null ? "" : content, List.of(), toolCallId, toolName, "");
         }
     }
 
@@ -173,10 +196,24 @@ public final class LlmModels {
             String text,
             List<ToolCall> toolCalls,
             String finishReason,
-            Map<String, Object> metadata
+            Map<String, Object> metadata,
+            String thinking
     ) {
+        public LlmResponse(
+                String text,
+                List<ToolCall> toolCalls,
+                String finishReason,
+                Map<String, Object> metadata
+        ) {
+            this(text, toolCalls, finishReason, metadata, "");
+        }
+
         public boolean hasToolCalls() {
             return toolCalls != null && !toolCalls.isEmpty();
+        }
+
+        public boolean hasThinking() {
+            return thinking != null && !thinking.isBlank();
         }
     }
 }

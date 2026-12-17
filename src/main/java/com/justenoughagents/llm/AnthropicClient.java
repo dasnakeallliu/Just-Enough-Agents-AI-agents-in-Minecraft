@@ -128,6 +128,7 @@ public class AnthropicClient implements LlmClient {
         String stopReason = root.has("stop_reason") && !root.get("stop_reason").isJsonNull()
                 ? root.get("stop_reason").getAsString() : "end_turn";
         StringBuilder text = new StringBuilder();
+        StringBuilder thinking = new StringBuilder();
         List<LlmModels.ToolCall> toolCalls = new ArrayList<>();
 
         JsonArray content = root.getAsJsonArray("content");
@@ -135,7 +136,13 @@ public class AnthropicClient implements LlmClient {
             for (JsonElement el : content) {
                 JsonObject block = el.getAsJsonObject();
                 String type = block.has("type") ? block.get("type").getAsString() : "";
-                if ("text".equals(type) && block.has("text")) {
+                if ("thinking".equals(type) && block.has("thinking") && !block.get("thinking").isJsonNull()) {
+                    String thought = block.get("thinking").getAsString();
+                    if (!thought.isBlank()) {
+                        if (!thinking.isEmpty()) thinking.append("\n");
+                        thinking.append(thought.trim());
+                    }
+                } else if ("text".equals(type) && block.has("text") && !block.get("text").isJsonNull()) {
                     text.append(block.get("text").getAsString());
                 } else if ("tool_use".equals(type)) {
                     String id = block.has("id") ? block.get("id").getAsString() : "toolu_" + UUID.randomUUID().toString().substring(0, 8);
@@ -146,7 +153,17 @@ public class AnthropicClient implements LlmClient {
                 }
             }
         }
-        return new LlmModels.LlmResponse(text.toString(), toolCalls, stopReason, Map.of());
+        Map<String, Object> metadata = new java.util.LinkedHashMap<>();
+        if (root.has("usage") && root.get("usage").isJsonObject()) {
+            JsonObject usage = root.getAsJsonObject("usage");
+            if (usage.has("input_tokens") && usage.get("input_tokens").isJsonPrimitive()) {
+                metadata.put("input_tokens", usage.get("input_tokens").getAsInt());
+            }
+            if (usage.has("output_tokens") && usage.get("output_tokens").isJsonPrimitive()) {
+                metadata.put("output_tokens", usage.get("output_tokens").getAsInt());
+            }
+        }
+        return new LlmModels.LlmResponse(text.toString(), toolCalls, stopReason, metadata.isEmpty() ? Map.of() : Map.copyOf(metadata), thinking.toString());
     }
 
     @Override

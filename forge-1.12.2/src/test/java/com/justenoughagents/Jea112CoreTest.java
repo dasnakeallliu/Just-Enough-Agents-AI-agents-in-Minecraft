@@ -308,4 +308,452 @@ public class Jea112CoreTest {
         String readBlocked = com.justenoughagents.agent.Modpack112Inspector.readModpackScript(gameDir, "../jeaApi_PRIVITE_DO_NOT_SHARE", 1, 20);
         assertTrue(readBlocked.contains("Blocked"));
     }
+
+    @Test
+    public void testMarkdownEmojiAndInlineItemTokenization() {
+        // Emoji conversion + zero remaining astral surrogates
+        String sanitized = com.justenoughagents.client.gui.MarkdownRichText.sanitizeEmojis(
+                "\u2705 Ready \uD83D\uDD25 \uD83E\uDDE0 \uD83D\uDCE6 \uD83E\uDD84");
+        assertTrue(sanitized.contains("[OK]"));
+        assertTrue(sanitized.contains("[Think]"));
+        assertTrue(sanitized.contains("[Box]"));
+        for (int i = 0; i < sanitized.length(); i++) {
+            assertFalse("No UTF-16 surrogates should remain", Character.isSurrogate(sanitized.charAt(i)));
+        }
+
+        // Markdown formatting
+        String heading = com.justenoughagents.client.gui.MarkdownRichText.formatMarkdownLine("# Crafting Plan");
+        assertTrue(heading.contains("\u00A7b\u00A7l"));
+        assertTrue(heading.contains("Crafting Plan"));
+
+        String bullet = com.justenoughagents.client.gui.MarkdownRichText.formatMarkdownLine("- Craft **2x** `minecraft:piston` *now*");
+        assertTrue(bullet.contains("\u00A77-\u00A7r "));
+        assertTrue(bullet.contains("\u00A7f\u00A7l2x"));
+        assertTrue(bullet.contains("\u00A7bminecraft:piston"));
+        assertTrue(bullet.contains("\u00A7e\u00A7onow"));
+
+        // Inline item tokenization including GregTech MetaItem @meta and ignoring URLs
+        List<com.justenoughagents.client.gui.MarkdownRichText.Segment> segs =
+                com.justenoughagents.client.gui.MarkdownRichText.tokenizeInlineItems(
+                        "Use minecraft:piston and gregtech:meta_item_1@127 (see https://example.com)");
+        boolean foundPiston = false;
+        boolean foundGt = false;
+        boolean foundUrlAsItem = false;
+        for (com.justenoughagents.client.gui.MarkdownRichText.Segment seg : segs) {
+            if (seg.isItemRef() && "minecraft:piston".equals(seg.itemId())) foundPiston = true;
+            if (seg.isItemRef() && "gregtech:meta_item_1@127".equals(seg.itemId())) foundGt = true;
+            if (seg.isItemRef() && seg.itemId().startsWith("https:")) foundUrlAsItem = true;
+        }
+        assertTrue("Must detect minecraft:piston", foundPiston);
+        assertTrue("Must detect gregtech:meta_item_1@127", foundGt);
+        assertFalse("Must not treat https URL as item ID", foundUrlAsItem);
+
+        // Verify backticked `minecraft:piston`, bold **minecraft:piston**, and [item:...] tags tokenize cleanly without swallowing § codes
+        String formattedMixed = com.justenoughagents.client.gui.MarkdownRichText.formatMarkdownLine(
+                "Need `minecraft:piston`, **minecraft:iron_ingot**, [item:minecraft:diamond], and [item:gregtech:meta_item_1@127]");
+        List<com.justenoughagents.client.gui.MarkdownRichText.Segment> mixedSegs =
+                com.justenoughagents.client.gui.MarkdownRichText.tokenizeInlineItems(formattedMixed);
+        java.util.Set<String> foundIds = new java.util.HashSet<String>();
+        for (com.justenoughagents.client.gui.MarkdownRichText.Segment seg : mixedSegs) {
+            if (seg.isItemRef()) {
+                foundIds.add(seg.itemId());
+            }
+        }
+        assertTrue("Backticked minecraft:piston must not swallow §b", foundIds.contains("minecraft:piston"));
+        assertTrue("Bold minecraft:iron_ingot must not swallow §l", foundIds.contains("minecraft:iron_ingot"));
+        assertTrue("[item:minecraft:diamond] must be recognized", foundIds.contains("minecraft:diamond"));
+        assertTrue("[item:gregtech:meta_item_1@127] must be recognized", foundIds.contains("gregtech:meta_item_1@127"));
+        assertFalse("Must never produce bminecraft:piston", foundIds.contains("bminecraft:piston"));
+        assertFalse("Must never produce lminecraft:iron_ingot", foundIds.contains("lminecraft:iron_ingot"));
+
+        // Verify resolved inline item display hides raw tags/IDs and leaves unresolved text untouched
+        com.justenoughagents.client.gui.MarkdownRichText.ItemDisplayResolver resolver =
+                new com.justenoughagents.client.gui.MarkdownRichText.ItemDisplayResolver() {
+                    @Override
+                    public String resolveDisplayName(String itemId) {
+                        if ("minecraft:piston".equals(itemId)) return "Piston";
+                        if ("minecraft:iron_ingot".equals(itemId)) return "Iron Ingot";
+                        if ("minecraft:diamond".equals(itemId)) return "Diamond";
+                        if ("gregtech:meta_item_1@127".equals(itemId)) return "LV Electric Motor";
+                        return null;
+                    }
+                };
+        String mixedWithUnknown = com.justenoughagents.client.gui.MarkdownRichText.formatMarkdownLine(
+                "Use `minecraft:piston`, **minecraft:iron_ingot**, [item:minecraft:diamond], [item:gregtech:meta_item_1@127], [item:fake:missing], and fake:nope");
+        List<com.justenoughagents.client.gui.MarkdownRichText.ResolvedSegment> resolved =
+                com.justenoughagents.client.gui.MarkdownRichText.resolveSegments(mixedWithUnknown, resolver);
+        StringBuilder rendered = new StringBuilder();
+        int resolvedCount = 0;
+        for (com.justenoughagents.client.gui.MarkdownRichText.ResolvedSegment rs : resolved) {
+            if (rs.isResolvedItem()) {
+                resolvedCount++;
+                rendered.append("[ICON]").append(rs.text());
+            } else {
+                rendered.append(rs.text());
+            }
+        }
+        String renderedStr = rendered.toString();
+        assertEquals("All 4 real item mentions must resolve", 4, resolvedCount);
+        assertTrue(renderedStr.contains("[ICON]Piston"));
+        assertTrue(renderedStr.contains("[ICON]Iron Ingot"));
+        assertTrue(renderedStr.contains("[ICON]Diamond"));
+        assertTrue(renderedStr.contains("[ICON]LV Electric Motor"));
+        assertFalse("Raw [item:minecraft:diamond] tag must be hidden", renderedStr.contains("[item:minecraft:diamond]"));
+        assertFalse("Raw minecraft:piston ID must be hidden", renderedStr.contains("minecraft:piston"));
+        assertFalse("Raw gregtech:meta_item_1@127 tag must be hidden", renderedStr.contains("gregtech:meta_item_1@127"));
+        assertTrue("Unresolved [item:fake:missing] must remain untouched", renderedStr.contains("[item:fake:missing]"));
+        assertTrue("Unresolved bare fake:nope must remain untouched", renderedStr.contains("fake:nope"));
+
+        // Verify line wrapping measures using iconAdvance + displayName width (not raw tag length)
+        com.justenoughagents.client.gui.MarkdownRichText.TextWidthMeasurer fixed6px =
+                new com.justenoughagents.client.gui.MarkdownRichText.TextWidthMeasurer() {
+                    @Override
+                    public int getStringWidth(String text) {
+                        int count = 0;
+                        for (int i = 0; i < text.length(); i++) {
+                            if (text.charAt(i) == '\u00A7' && i + 1 < text.length()) {
+                                i++;
+                                continue;
+                            }
+                            count++;
+                        }
+                        return count * 6;
+                    }
+                };
+        // Raw tag "[item:gregtech:meta_item_1@127]" is 31 chars (186px), but icon(11) + "LV Electric Motor"(17*6=102) = 113px -> fits in 140px!
+        List<String> wrappedShort = com.justenoughagents.client.gui.MarkdownRichText.wrapLine(
+                "Get [item:gregtech:meta_item_1@127]", 140, 11, fixed6px, resolver);
+        assertEquals("Should fit on 1 line based on icon + displayName width (24 + 113 = 137 <= 140)", 1, wrappedShort.size());
+
+        // With maxWidth = 120, "Get " (24px) + 113px = 137px > 120px -> wraps cleanly before the item token
+        List<String> wrappedSplit = com.justenoughagents.client.gui.MarkdownRichText.wrapLine(
+                "Get [item:gregtech:meta_item_1@127]", 120, 11, fixed6px, resolver);
+        assertEquals("Should wrap onto 2 lines when icon + displayName exceeds maxWidth", 2, wrappedSplit.size());
+        assertEquals("[item:gregtech:meta_item_1@127]", wrappedSplit.get(1));
+    }
+
+    @Test
+    public void testMobAndEntityTagHidingPreservesInlineItems() {
+        com.justenoughagents.client.gui.MarkdownRichText.ItemDisplayResolver itemResolver =
+                new com.justenoughagents.client.gui.MarkdownRichText.ItemDisplayResolver() {
+                    @Override
+                    public String resolveDisplayName(String itemId) {
+                        if ("minecraft:diamond_sword".equals(itemId)) return "Diamond Sword";
+                        if ("minecraft:piston".equals(itemId)) return "Piston";
+                        return null;
+                    }
+                };
+        com.justenoughagents.client.gui.MarkdownRichText.EntityDisplayResolver entityResolver =
+                new com.justenoughagents.client.gui.MarkdownRichText.EntityDisplayResolver() {
+                    @Override
+                    public String resolveEntityDisplayName(String entityId) {
+                        if ("minecraft:zombie".equals(entityId)) return "Zombie";
+                        if ("minecraft:creeper".equals(entityId)) return "Creeper";
+                        if ("minecraft:skeleton".equals(entityId)) return "Skeleton";
+                        return null;
+                    }
+                };
+
+        String formatted = com.justenoughagents.client.gui.MarkdownRichText.formatMarkdownLine(
+                "Fight [mob:minecraft:zombie], [entity:minecraft:creeper], `minecraft:skeleton`, "
+                        + "**minecraft:creeper**, [mob:twilightforest:ur_ghast] with [item:minecraft:diamond_sword] "
+                        + "and `minecraft:piston` (ignore fake:not_a_mob)");
+
+        List<com.justenoughagents.client.gui.MarkdownRichText.ResolvedSegment> resolved =
+                com.justenoughagents.client.gui.MarkdownRichText.resolveSegments(formatted, itemResolver, entityResolver);
+
+        StringBuilder rendered = new StringBuilder();
+        int itemCount = 0;
+        int entityCount = 0;
+        for (com.justenoughagents.client.gui.MarkdownRichText.ResolvedSegment rs : resolved) {
+            if (rs.isResolvedItem()) {
+                itemCount++;
+                rendered.append("[ICON]").append(rs.text());
+            } else if (rs.isResolvedEntity()) {
+                entityCount++;
+                rendered.append(rs.text());
+            } else {
+                rendered.append(rs.text());
+            }
+        }
+        String out = rendered.toString();
+
+        assertEquals("Both item mentions must still resolve with icons", 2, itemCount);
+        assertEquals("All 5 mob/entity mentions must resolve without item icons", 5, entityCount);
+        assertTrue(out.contains("Zombie"));
+        assertTrue(out.contains("Creeper"));
+        assertTrue(out.contains("Skeleton"));
+        assertTrue("Fallback Title Case must work for [mob:twilightforest:ur_ghast]", out.contains("Ur Ghast"));
+        assertTrue("Inline item icon must still render for Diamond Sword", out.contains("[ICON]Diamond Sword"));
+        assertTrue("Inline item icon must still render for Piston", out.contains("[ICON]Piston"));
+
+        // Raw mob/entity tags and IDs must be hidden
+        assertFalse(out.contains("[mob:minecraft:zombie]"));
+        assertFalse(out.contains("[entity:minecraft:creeper]"));
+        assertFalse(out.contains("[mob:twilightforest:ur_ghast]"));
+        assertFalse(out.contains("minecraft:zombie"));
+        assertFalse(out.contains("minecraft:creeper"));
+        assertFalse(out.contains("minecraft:skeleton"));
+        // Unresolved non-entity strings remain untouched
+        assertTrue("Unresolved non-entity string must remain untouched", out.contains("fake:not_a_mob"));
+
+        // Verify line wrapping uses mob display name width (not raw tag length)
+        com.justenoughagents.client.gui.MarkdownRichText.TextWidthMeasurer fixed6px =
+                new com.justenoughagents.client.gui.MarkdownRichText.TextWidthMeasurer() {
+                    @Override
+                    public int getStringWidth(String text) {
+                        int count = 0;
+                        for (int i = 0; i < text.length(); i++) {
+                            if (text.charAt(i) == '\u00A7' && i + 1 < text.length()) {
+                                i++;
+                                continue;
+                            }
+                            count++;
+                        }
+                        return count * 6;
+                    }
+                };
+        // "Hit " (24px) + "Zombie" (36px) = 60px <= 80px, whereas raw "[mob:minecraft:zombie]" is 132px
+        List<String> wrappedMob = com.justenoughagents.client.gui.MarkdownRichText.wrapLine(
+                "Hit [mob:minecraft:zombie]", 80, 11, fixed6px, itemResolver, entityResolver);
+        assertEquals("Should fit on 1 line using mob display name width (60 <= 80)", 1, wrappedMob.size());
+
+        // TargetInspector entity short sight summary hides raw entity ID
+        com.justenoughagents.agent.TargetInspector.TargetInfo mobTarget =
+                new com.justenoughagents.agent.TargetInspector.TargetInfo(
+                        true, "minecraft:zombie", "Zombie", "minecraft",
+                        null, Collections.<String>emptyList(), "", null);
+        assertEquals("Zombie", mobTarget.toShortSightSummary());
+    }
+
+    @Test
+    public void testThinkingCaptureAcrossAllLlmClients() throws Exception {
+        // 1. OpenAI / DeepSeek / Grok / Kimi reasoning_content
+        com.justenoughagents.llm.OpenAiCompatibleClient oai = new com.justenoughagents.llm.OpenAiCompatibleClient();
+        String oaiJson = "{\"choices\":[{\"finish_reason\":\"stop\",\"message\":{\"content\":\"Use 4 iron.\",\"reasoning_content\":\"Checking recipe first.\"}}]}";
+        com.justenoughagents.llm.LlmModels.LlmResponse oaiResp = oai.parseResponseBody(oaiJson);
+        assertEquals("Use 4 iron.", oaiResp.text());
+        assertEquals("Checking recipe first.", oaiResp.thinking());
+        assertTrue(oaiResp.hasThinking());
+
+        // 1b. <think>...</think> fallback
+        String thinkTagJson = "{\"choices\":[{\"finish_reason\":\"stop\",\"message\":{\"content\":\"<think>Step A</think>Final answer\"}}]}";
+        com.justenoughagents.llm.LlmModels.LlmResponse tagResp = oai.parseResponseBody(thinkTagJson);
+        assertEquals("Final answer", tagResp.text());
+        assertEquals("Step A", tagResp.thinking());
+
+        // 2. Gemini thought parts
+        com.justenoughagents.llm.GeminiClient gem = new com.justenoughagents.llm.GeminiClient();
+        String gemJson = "{\"candidates\":[{\"finishReason\":\"STOP\",\"content\":{\"parts\":[{\"text\":\"Thinking about GT coils\",\"thought\":true},{\"text\":\"Use Cupronickel Coils.\"}]}}]}";
+        com.justenoughagents.llm.LlmModels.LlmResponse gemResp = gem.parseResponseBody(gemJson);
+        assertEquals("Use Cupronickel Coils.", gemResp.text());
+        assertEquals("Thinking about GT coils", gemResp.thinking());
+
+        // 3. Anthropic thinking blocks
+        com.justenoughagents.llm.AnthropicClient ant = new com.justenoughagents.llm.AnthropicClient();
+        String antJson = "{\"stop_reason\":\"end_turn\",\"content\":[{\"type\":\"thinking\",\"thinking\":\"Analyzing AE2 channels\"},{\"type\":\"text\",\"text\":\"Add a Dense Cable.\"}]}";
+        com.justenoughagents.llm.LlmModels.LlmResponse antResp = ant.parseResponseBody(antJson);
+        assertEquals("Add a Dense Cable.", antResp.text());
+        assertEquals("Analyzing AE2 channels", antResp.thinking());
+    }
+
+    @Test
+    public void testStockSummaryBoundsAndToolRegistryDeduplication() {
+        Map<String, Long> totals = new HashMap<String, Long>();
+        Map<String, Map<String, Long>> byItem = new HashMap<String, Map<String, Long>>();
+        for (int i = 1; i <= 75; i++) {
+            String id = "minecraft:item_" + i;
+            totals.put(id, (long) (i * 10));
+            Map<String, Long> src = new LinkedHashMap<String, Long>();
+            src.put("AE2 Storage", (long) (i * 8));
+            src.put("Nearby Containers", (long) (i * 2));
+            byItem.put(id, src);
+        }
+        StorageAggregator.StorageSnapshot snap = new StorageAggregator.StorageSnapshot(
+                totals, byItem, Arrays.asList("AE2 Storage", "Nearby Containers"));
+
+        // Default cap 30
+        String defSummary = StorageAggregator.formatStockSummary(snap, "", 0);
+        assertTrue(defSummary.contains("minecraft:item_75: 750 [AE2: 600, Chests: 150]"));
+        assertTrue(defSummary.contains("... and 45 more item types"));
+
+        // Hard max cap 60 even if 999 requested
+        String maxSummary = StorageAggregator.formatStockSummary(snap, "", 999);
+        assertTrue(maxSummary.contains("Showing up to 60"));
+        assertTrue(maxSummary.contains("... and 15 more item types"));
+
+        // Tool registry: zero duplicate names, includes stock_summary, check_storage, type_in_text_bar
+        List<com.justenoughagents.agent.AgentTool> tools =
+                com.justenoughagents.agent.JeaToolRegistry.buildDefaultTools(null, null, 16, 25);
+        java.util.Set<String> names = new java.util.HashSet<String>();
+        for (com.justenoughagents.agent.AgentTool t : tools) {
+            String n = t.definition().name();
+            assertFalse("Duplicate tool name registered: " + n, names.contains(n));
+            names.add(n);
+        }
+        assertTrue(names.contains("stock_summary"));
+        assertTrue(names.contains("check_storage"));
+        assertTrue(names.contains("type_in_text_bar"));
+    }
+
+    @Test
+    public void testMaxStepsPromptAndShortSightSummary() {
+        assertEquals(20, com.justenoughagents.config.JeaConfig.maxAgentSteps);
+        assertEquals(20, com.justenoughagents.agent.AgentOrchestrator.DEFAULT_MAX_STEPS);
+        assertEquals(20, com.justenoughagents.agent.AgentOrchestrator.MAX_ALLOWED_STEPS);
+        assertEquals(20, com.justenoughagents.agent.AgentOrchestrator.clampMaxSteps(0));
+        assertEquals(20, com.justenoughagents.agent.AgentOrchestrator.clampMaxSteps(20));
+        assertEquals(20, com.justenoughagents.agent.AgentOrchestrator.clampMaxSteps(50));
+        assertEquals(12, com.justenoughagents.agent.AgentOrchestrator.clampMaxSteps(12));
+        assertEquals(10, com.justenoughagents.config.JeaConfig.nextMaxAgentSteps(6));
+        assertEquals(15, com.justenoughagents.config.JeaConfig.nextMaxAgentSteps(10));
+        assertEquals(20, com.justenoughagents.config.JeaConfig.nextMaxAgentSteps(15));
+        assertEquals(6, com.justenoughagents.config.JeaConfig.nextMaxAgentSteps(20));
+        assertTrue(com.justenoughagents.agent.AgentOrchestrator.DEFAULT_SYSTEM_PROMPT.contains("stock_summary"));
+        assertTrue(com.justenoughagents.agent.AgentOrchestrator.DEFAULT_SYSTEM_PROMPT.contains("@meta"));
+        assertTrue(com.justenoughagents.agent.AgentOrchestrator.DEFAULT_SYSTEM_PROMPT.contains("Fair-Play"));
+
+        com.justenoughagents.agent.TargetInspector.TargetInfo target =
+                new com.justenoughagents.agent.TargetInspector.TargetInfo(
+                        false, "gregtech:machine@1000", "Electric Blast Furnace", "gregtech",
+                        null, Arrays.asList("machineEbf", "gtMultiblock"),
+                        "{HugeRawNbtCompound:12345}", null);
+        String shortSummary = target.toShortSightSummary();
+        assertEquals("Electric Blast Furnace (gregtech:machine@1000)", shortSummary);
+        assertFalse("Short summary must not include raw NBT", shortSummary.contains("HugeRawNbtCompound"));
+        assertTrue("Full prompt context for inspect_target must keep raw NBT", target.toPromptContext().contains("HugeRawNbtCompound"));
+    }
+
+    @Test
+    public void testContextTokenModelLimitsAndEstimation() throws Exception {
+        // 1. Model context window limits
+        assertEquals(1_000_000, com.justenoughagents.llm.ContextTokenTracker.maxContextTokens(
+                com.justenoughagents.llm.LlmProviderType.GEMINI, "gemini-4-hydrogen"));
+        assertEquals(1_000_000, com.justenoughagents.llm.ContextTokenTracker.maxContextTokens(
+                com.justenoughagents.llm.LlmProviderType.DEEPSEEK, "deepseek-flash"));
+        assertEquals(1_000_000, com.justenoughagents.llm.ContextTokenTracker.maxContextTokens(
+                com.justenoughagents.llm.LlmProviderType.GROK, "grok-4.3"));
+        assertEquals(1_000_000, com.justenoughagents.llm.ContextTokenTracker.maxContextTokens(
+                com.justenoughagents.llm.LlmProviderType.KIMI, "k3.1-pro-highspeed"));
+        assertEquals(500_000, com.justenoughagents.llm.ContextTokenTracker.maxContextTokens(
+                com.justenoughagents.llm.LlmProviderType.GROK, "grok-4.7"));
+        assertEquals(256_000, com.justenoughagents.llm.ContextTokenTracker.maxContextTokens(
+                com.justenoughagents.llm.LlmProviderType.OPENAI, "gpt-6-luna"));
+        assertEquals(200_000, com.justenoughagents.llm.ContextTokenTracker.maxContextTokens(
+                com.justenoughagents.llm.LlmProviderType.ANTHROPIC, "claude-sonnet-5-5"));
+        assertEquals(32_768, com.justenoughagents.llm.ContextTokenTracker.maxContextTokens(
+                com.justenoughagents.llm.LlmProviderType.CUSTOM_OPENAI, "qwen3:8b"));
+        assertEquals(128_000, com.justenoughagents.llm.ContextTokenTracker.maxContextTokens(
+                com.justenoughagents.llm.LlmProviderType.DEEPSEEK, "deepseek-v4-pro"));
+        assertEquals(128_000, com.justenoughagents.llm.ContextTokenTracker.maxContextTokens(null, "unknown-model"));
+
+        // 2. chars/4 fallback estimation & color thresholds
+        assertEquals(0, com.justenoughagents.llm.ContextTokenTracker.estimateTokens(""));
+        assertEquals(10, com.justenoughagents.llm.ContextTokenTracker.estimateTokens("0123456789012345678901234567890123456789"));
+
+        com.justenoughagents.llm.ContextTokenTracker.UsageSnapshot green =
+                new com.justenoughagents.llm.ContextTokenTracker.UsageSnapshot(60_000, 100_000, false);
+        assertEquals(com.justenoughagents.llm.ContextTokenTracker.COLOR_GREEN, green.colorHex());
+        assertEquals("Tokens: 60k / 100k", green.formatCompact());
+
+        com.justenoughagents.llm.ContextTokenTracker.UsageSnapshot amber =
+                new com.justenoughagents.llm.ContextTokenTracker.UsageSnapshot(70_000, 100_000, false);
+        assertEquals(com.justenoughagents.llm.ContextTokenTracker.COLOR_AMBER, amber.colorHex());
+
+        com.justenoughagents.llm.ContextTokenTracker.UsageSnapshot red =
+                new com.justenoughagents.llm.ContextTokenTracker.UsageSnapshot(85_000, 100_000, true);
+        assertEquals(com.justenoughagents.llm.ContextTokenTracker.COLOR_RED, red.colorHex());
+        assertTrue(red.isFromApi());
+
+        // 3. Real API prompt token capture across OpenAI, Gemini, Anthropic
+        com.justenoughagents.llm.OpenAiCompatibleClient oai = new com.justenoughagents.llm.OpenAiCompatibleClient();
+        com.justenoughagents.llm.LlmModels.LlmResponse oaiResp = oai.parseResponseBody(
+                "{\"choices\":[{\"finish_reason\":\"stop\",\"message\":{\"content\":\"ok\"}}],\"usage\":{\"prompt_tokens\":4321,\"completion_tokens\":12}}");
+        assertEquals(4321, oaiResp.promptTokens());
+
+        com.justenoughagents.llm.GeminiClient gem = new com.justenoughagents.llm.GeminiClient();
+        com.justenoughagents.llm.LlmModels.LlmResponse gemResp = gem.parseResponseBody(
+                "{\"candidates\":[{\"finishReason\":\"STOP\",\"content\":{\"parts\":[{\"text\":\"ok\"}]}}],\"usageMetadata\":{\"promptTokenCount\":9876}}");
+        assertEquals(9876, gemResp.promptTokens());
+
+        com.justenoughagents.llm.AnthropicClient ant = new com.justenoughagents.llm.AnthropicClient();
+        com.justenoughagents.llm.LlmModels.LlmResponse antResp = ant.parseResponseBody(
+                "{\"stop_reason\":\"end_turn\",\"content\":[{\"type\":\"text\",\"text\":\"ok\"}],\"usage\":{\"input_tokens\":5432,\"output_tokens\":20}}");
+        assertEquals(5432, antResp.promptTokens());
+
+        // 4. computeUsage prefers real API tokens when available
+        List<com.justenoughagents.llm.LlmModels.ChatMessage> hist = Arrays.asList(
+                com.justenoughagents.llm.LlmModels.ChatMessage.user("Hello"),
+                com.justenoughagents.llm.LlmModels.ChatMessage.assistant("Hi there")
+        );
+        com.justenoughagents.llm.ContextTokenTracker.UsageSnapshot apiUsage =
+                com.justenoughagents.llm.ContextTokenTracker.computeUsage(
+                        com.justenoughagents.llm.LlmProviderType.OPENAI, "gpt-6-luna", 12_345, 2, "sys", hist);
+        assertTrue(apiUsage.isFromApi());
+        assertEquals(12_345, apiUsage.usedTokens());
+        assertEquals(256_000, apiUsage.maxTokens());
+    }
+
+    @Test
+    public void testAutoCompressHandoverAndFallback() {
+        assertTrue("autoCompressChat must default to true", com.justenoughagents.config.JeaConfig.autoCompressChat);
+
+        // Threshold checks: >= 80% and > 4 messages and autoCompress ON
+        assertFalse(com.justenoughagents.llm.ContextTokenTracker.shouldAutoCompress(false, 90_000, 100_000, 8));
+        assertFalse(com.justenoughagents.llm.ContextTokenTracker.shouldAutoCompress(true, 79_000, 100_000, 8));
+        assertFalse(com.justenoughagents.llm.ContextTokenTracker.shouldAutoCompress(true, 90_000, 100_000, 4));
+        assertTrue(com.justenoughagents.llm.ContextTokenTracker.shouldAutoCompress(true, 80_000, 100_000, 5));
+
+        List<com.justenoughagents.llm.LlmModels.ChatMessage> history = Arrays.asList(
+                com.justenoughagents.llm.LlmModels.ChatMessage.user("How do I build an EBF?"),
+                com.justenoughagents.llm.LlmModels.ChatMessage.assistant("Use Cupronickel coils and gregtech:machine@1000."),
+                com.justenoughagents.llm.LlmModels.ChatMessage.user("Check my iron stock."),
+                com.justenoughagents.llm.LlmModels.ChatMessage.assistant("You have 64 minecraft:iron_ingot in AE2."),
+                com.justenoughagents.llm.LlmModels.ChatMessage.user("Recent msg 1"),
+                com.justenoughagents.llm.LlmModels.ChatMessage.assistant("Recent msg 2"),
+                com.justenoughagents.llm.LlmModels.ChatMessage.user("Recent msg 3"),
+                com.justenoughagents.llm.LlmModels.ChatMessage.assistant("Recent msg 4")
+        );
+
+        // 1. Deterministic extractive fallback (client == null)
+        com.justenoughagents.llm.ContextTokenTracker.CompressionResult fallbackRes =
+                com.justenoughagents.llm.ContextTokenTracker.compressHistory(history, null, null);
+        assertTrue(fallbackRes.compressed());
+        assertFalse(fallbackRes.usedLlm());
+        assertEquals(4, fallbackRes.compressedCount());
+        assertEquals(4, fallbackRes.keptCount());
+        assertEquals(5, fallbackRes.history().size());
+        assertTrue(fallbackRes.history().get(0).content().startsWith(com.justenoughagents.llm.ContextTokenTracker.HANDOVER_HEADER));
+        assertTrue(fallbackRes.history().get(0).content().contains("gregtech:machine@1000"));
+        // Latest 4 messages kept verbatim
+        assertEquals("Recent msg 1", fallbackRes.history().get(1).content());
+        assertEquals("Recent msg 2", fallbackRes.history().get(2).content());
+        assertEquals("Recent msg 3", fallbackRes.history().get(3).content());
+        assertEquals("Recent msg 4", fallbackRes.history().get(4).content());
+        assertTrue(fallbackRes.notice().contains("Auto-compressed 4"));
+
+        // 2. LLM summary path
+        com.justenoughagents.llm.LlmModels.LlmConfig cfg = new com.justenoughagents.llm.LlmModels.LlmConfig(
+                com.justenoughagents.llm.LlmProviderType.CUSTOM_OPENAI, "http://127.0.0.1:11434/v1", "", "qwen3:8b", 0.2, 512, 15);
+        com.justenoughagents.llm.LlmClient fakeClient = new com.justenoughagents.llm.LlmClient() {
+            @Override
+            public com.justenoughagents.llm.LlmModels.LlmResponse chat(
+                    com.justenoughagents.llm.LlmModels.LlmRequest request, java.util.function.Consumer<String> onTokenDelta) {
+                return new com.justenoughagents.llm.LlmModels.LlmResponse(
+                        "Goal: Build EBF with Cupronickel coils; 64 iron available.",
+                        Collections.<com.justenoughagents.llm.LlmModels.ToolCall>emptyList(),
+                        "stop",
+                        Collections.<String, Object>emptyMap()
+                );
+            }
+        };
+        com.justenoughagents.llm.ContextTokenTracker.CompressionResult llmRes =
+                com.justenoughagents.llm.ContextTokenTracker.compressHistory(history, cfg, fakeClient);
+        assertTrue(llmRes.compressed());
+        assertTrue(llmRes.usedLlm());
+        assertEquals(5, llmRes.history().size());
+        assertTrue(llmRes.history().get(0).content().startsWith(com.justenoughagents.llm.ContextTokenTracker.HANDOVER_HEADER));
+        assertTrue(llmRes.history().get(0).content().contains("Goal: Build EBF"));
+        assertEquals("Recent msg 4", llmRes.history().get(4).content());
+    }
 }

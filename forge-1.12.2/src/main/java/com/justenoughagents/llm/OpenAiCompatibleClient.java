@@ -123,6 +123,19 @@ public class OpenAiCompatibleClient implements LlmClient {
         if (message.has("content") && !message.get("content").isJsonNull()) {
             text = message.get("content").getAsString();
         }
+        String thinking = "";
+        if (message.has("reasoning_content") && !message.get("reasoning_content").isJsonNull()) {
+            thinking = message.get("reasoning_content").getAsString();
+        } else if (message.has("reasoning") && !message.get("reasoning").isJsonNull()) {
+            thinking = message.get("reasoning").getAsString();
+        } else if (text != null && text.contains("<think>") && text.contains("</think>")) {
+            int start = text.indexOf("<think>");
+            int end = text.indexOf("</think>", start + 7);
+            if (end > start) {
+                thinking = text.substring(start + 7, end).trim();
+                text = (text.substring(0, start) + text.substring(end + 8)).trim();
+            }
+        }
         List<LlmModels.ToolCall> toolCalls = new ArrayList<LlmModels.ToolCall>();
         if (message.has("tool_calls") && message.get("tool_calls").isJsonArray()) {
             JsonArray arr = message.getAsJsonArray("tool_calls");
@@ -145,7 +158,21 @@ public class OpenAiCompatibleClient implements LlmClient {
                 toolCalls.add(new LlmModels.ToolCall(id, name, argsObj));
             }
         }
-        return new LlmModels.LlmResponse(text, toolCalls, finishReason, Collections.<String, Object>emptyMap());
+        Map<String, Object> metadata = new HashMap<String, Object>();
+        if (root.has("usage") && root.get("usage").isJsonObject()) {
+            JsonObject usage = root.getAsJsonObject("usage");
+            if (usage.has("prompt_tokens") && usage.get("prompt_tokens").isJsonPrimitive()) {
+                metadata.put("prompt_tokens", Integer.valueOf(usage.get("prompt_tokens").getAsInt()));
+            }
+            if (usage.has("completion_tokens") && usage.get("completion_tokens").isJsonPrimitive()) {
+                metadata.put("completion_tokens", Integer.valueOf(usage.get("completion_tokens").getAsInt()));
+            }
+            if (usage.has("total_tokens") && usage.get("total_tokens").isJsonPrimitive()) {
+                metadata.put("total_tokens", Integer.valueOf(usage.get("total_tokens").getAsInt()));
+            }
+        }
+        return new LlmModels.LlmResponse(text, toolCalls, finishReason,
+                metadata.isEmpty() ? Collections.<String, Object>emptyMap() : metadata, thinking);
     }
 
     @Override

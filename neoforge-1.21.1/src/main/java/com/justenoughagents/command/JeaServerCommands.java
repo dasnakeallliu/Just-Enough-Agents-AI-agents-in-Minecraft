@@ -57,7 +57,7 @@ public final class JeaServerCommands {
                         .then(Commands.literal("mcfunction")
                                 .then(Commands.argument("prompt", StringArgumentType.greedyString())
                                         .executes(ctx -> handleAsk(ctx.getSource(),
-                                                "Write a Minecraft 1.20.1 .mcfunction script and call propose_mcfunction: " + StringArgumentType.getString(ctx, "prompt"), false))))
+                                                "Write a Minecraft 1.21.1 .mcfunction script and call propose_mcfunction: " + StringArgumentType.getString(ctx, "prompt"), false))))
                         .then(Commands.literal("lua")
                                 .then(Commands.argument("prompt", StringArgumentType.greedyString())
                                         .executes(ctx -> handleAsk(ctx.getSource(),
@@ -109,7 +109,7 @@ public final class JeaServerCommands {
         );
 
         String fullPrompt = target != null
-                ? "[Looked-At Context]\n" + target.toPromptContext() + "\n\n[User Question]\n" + prompt
+                ? "[Target: " + target.toShortSummary() + "]\n" + prompt
                 : prompt;
 
         source.sendSuccess(() -> Component.literal("[JEA] Asking " + type.getDisplayName() + " (" + config.model() + ")..."), false);
@@ -127,7 +127,7 @@ public final class JeaServerCommands {
                 config,
                 List.of(LlmModels.ChatMessage.user(fullPrompt)),
                 tools,
-                6,
+                JeaServerConfig.SERVER_MAX_AGENT_STEPS.get(),
                 null,
                 null
         ).thenAccept(answer -> server.execute(() -> {

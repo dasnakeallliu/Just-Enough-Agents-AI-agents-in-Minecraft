@@ -2,6 +2,7 @@ package com.justenoughagents.client.hud;
 
 import com.justenoughagents.agent.TargetInspector;
 import com.justenoughagents.agent.TaskTracker;
+import com.justenoughagents.client.gui.RichTextRenderer;
 import com.justenoughagents.compat.GregTech5MetaItemSupport;
 import com.justenoughagents.config.JeaConfig;
 import com.justenoughagents.graph.GraphModel;
@@ -95,26 +96,28 @@ public final class SightAndCornerHudOverlay {
             }
             font.drawStringWithShadow(font.trimStringToWidth(cachedTarget.displayName(), cardW - (textX - baseX) - 6),
                     textX, currentY + 5, 0xFFFFFF);
-            font.drawString(font.trimStringToWidth(cachedTarget.registryId(), cardW - (textX - baseX) - 6),
-                    textX, currentY + 16, COL_MUTED);
+            if (!cachedTarget.isEntity()) {
+                font.drawString(font.trimStringToWidth(cachedTarget.registryId(), cardW - (textX - baseX) - 6),
+                        textX, currentY + 16, COL_MUTED);
+            }
             font.drawString(I18n.format("jea.hud.hint"), baseX + 6, currentY + 28, 0x60A5FA);
             currentY += boxH + 4;
         }
 
         if (hasResp) {
-            int respW = 220;
+            int respW = 224;
             if (baseX + respW > sw - 6) baseX = Math.max(6, sw - respW - 6);
-            List<String> wrapped = font.listFormattedStringToWidth(state.getHudResponseText(), respW - 12);
+            List<String> wrapped = RichTextRenderer.formatAndWrap(font, state.getHudResponseText(), respW - 12);
             int maxLines = Math.min(wrapped.size(), 9);
-            int respH = 18 + (maxLines * 10) + (wrapped.size() > maxLines ? 12 : 4);
+            int respH = 18 + (maxLines * 11) + (wrapped.size() > maxLines ? 12 : 4);
             if (currentY + respH > sh - 6) currentY = Math.max(6, sh - respH - 6);
             drawCard(baseX, currentY, respW, respH, state.isBusy() ? COL_AMBER : COL_GREEN);
             String hdr = (state.isBusy() ? "* " : "") + "JEA: " + state.getHudTitle();
             font.drawStringWithShadow(font.trimStringToWidth(hdr, respW - 12), baseX + 6, currentY + 5, 0xFFFFFF);
             int ly = currentY + 17;
             for (int i = 0; i < maxLines; i++) {
-                font.drawString(wrapped.get(i), baseX + 6, ly, 0xE2E8F0);
-                ly += 10;
+                RichTextRenderer.drawRichLine(mc, font, wrapped.get(i), baseX + 6, ly, respW - 12, 0xE2E8F0);
+                ly += 11;
             }
             if (wrapped.size() > maxLines) {
                 font.drawString(I18n.format("jea.hud.more"), baseX + 6, ly, 0x60A5FA);

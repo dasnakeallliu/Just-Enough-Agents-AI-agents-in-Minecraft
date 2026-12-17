@@ -82,11 +82,11 @@ public final class TextBarController {
             return returnNullOnMiss ? null : "No active screen with a text box is currently open.";
         }
         EditBox targetBox = null;
-        if (screen.getFocused() instanceof EditBox focused && focused.isVisible()) {
+        if (screen.getFocused() instanceof EditBox focused && focused.isVisible() && focused.active) {
             targetBox = focused;
         } else {
             for (GuiEventListener child : screen.children()) {
-                if (child instanceof EditBox box && box.isVisible()) {
+                if (child instanceof EditBox box && box.isVisible() && box.active) {
                     targetBox = box;
                     break;
                 }
@@ -107,12 +107,20 @@ public final class TextBarController {
                 return false;
             }
             Class<?> internal = Class.forName("mezz.jei.common.Internal");
-            Method getOpt = internal.getMethod("getOptionalJeiRuntime");
-            Object opt = getOpt.invoke(null);
-            if (!(opt instanceof Optional<?> optional) || optional.isEmpty()) {
+            Object runtime = null;
+            try {
+                Method getOpt = internal.getMethod("getOptionalJeiRuntime");
+                Object opt = getOpt.invoke(null);
+                if (opt instanceof Optional<?> optional && optional.isPresent()) {
+                    runtime = optional.get();
+                }
+            } catch (NoSuchMethodException ignored) {
+                Method getRt = internal.getMethod("getJeiRuntime");
+                runtime = getRt.invoke(null);
+            }
+            if (runtime == null) {
                 return false;
             }
-            Object runtime = optional.get();
             Method getFilter = runtime.getClass().getMethod("getIngredientFilter");
             Object filter = getFilter.invoke(runtime);
             if (filter == null) return false;

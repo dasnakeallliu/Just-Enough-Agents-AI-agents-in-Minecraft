@@ -131,6 +131,32 @@ public class OpenAiCompatibleClient implements LlmClient {
         if (message.has("content") && !message.get("content").isJsonNull()) {
             text = message.get("content").getAsString();
         }
+        StringBuilder thinkingBuf = new StringBuilder();
+        if (message.has("reasoning_content") && !message.get("reasoning_content").isJsonNull()) {
+            thinkingBuf.append(message.get("reasoning_content").getAsString());
+        } else if (message.has("reasoning") && !message.get("reasoning").isJsonNull()) {
+            JsonElement rEl = message.get("reasoning");
+            thinkingBuf.append(rEl.isJsonPrimitive() ? rEl.getAsString() : rEl.toString());
+        } else if (message.has("thinking") && !message.get("thinking").isJsonNull()) {
+            thinkingBuf.append(message.get("thinking").getAsString());
+        }
+        // Extract inline <think>...</think> blocks emitted by local reasoning models (e.g. Ollama DeepSeek-R1/QwQ)
+        if (!text.isEmpty() && text.contains("<think>")) {
+            java.util.regex.Matcher m = java.util.regex.Pattern
+                    .compile("<think>([\\s\\S]*?)</think>", java.util.regex.Pattern.CASE_INSENSITIVE)
+                    .matcher(text);
+            StringBuilder stripped = new StringBuilder();
+            while (m.find()) {
+                String block = m.group(1).trim();
+                if (!block.isEmpty()) {
+                    if (!thinkingBuf.isEmpty()) thinkingBuf.append("\n");
+                    thinkingBuf.append(block);
+                }
+                m.appendReplacement(stripped, "");
+            }
+            m.appendTail(stripped);
+            text = stripped.toString().trim();
+        }
         List<LlmModels.ToolCall> toolCalls = new ArrayList<>();
         if (message.has("tool_calls") && message.get("tool_calls").isJsonArray()) {
             for (JsonElement el : message.getAsJsonArray("tool_calls")) {
@@ -160,7 +186,20 @@ public class OpenAiCompatibleClient implements LlmClient {
                 toolCalls.add(new LlmModels.ToolCall(id, name, args));
             }
         }
-        return new LlmModels.LlmResponse(text, toolCalls, finishReason, Map.of());
+        Map<String, Object> metadata = new java.util.LinkedHashMap<>();
+        if (root.has("usage") && root.get("usage").isJsonObject()) {
+            JsonObject usage = root.getAsJsonObject("usage");
+            if (usage.has("prompt_tokens") && !usage.get("prompt_tokens").isJsonNull()) {
+                metadata.put("prompt_tokens", usage.get("prompt_tokens").getAsInt());
+            }
+            if (usage.has("completion_tokens") && !usage.get("completion_tokens").isJsonNull()) {
+                metadata.put("completion_tokens", usage.get("completion_tokens").getAsInt());
+            }
+            if (usage.has("total_tokens") && !usage.get("total_tokens").isJsonNull()) {
+                metadata.put("total_tokens", usage.get("total_tokens").getAsInt());
+            }
+        }
+        return new LlmModels.LlmResponse(text, toolCalls, finishReason, metadata.isEmpty() ? Map.of() : Map.copyOf(metadata), thinkingBuf.toString().trim());
     }
 
     @Override

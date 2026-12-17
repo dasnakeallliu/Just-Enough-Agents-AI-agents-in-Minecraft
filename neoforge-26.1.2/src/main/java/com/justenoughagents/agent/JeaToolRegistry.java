@@ -436,6 +436,31 @@ public final class JeaToolRegistry {
             }
         });
 
+        // 10b. Stock summary (bounded overview: Player Inventory -> Modded Storage -> Nearby Chests, ignoring Lootr)
+        tools.add(new AgentTool() {
+            @Override
+            public LlmModels.ToolDefinition definition() {
+                return new LlmModels.ToolDefinition(
+                        "stock_summary",
+                        "Concludes a bounded summary of available stock across Player Inventory, Modded Storage (AE2, Refined Storage, Occultism, Mekanism QIO — prioritized over chests), and Nearby Chests (ignoring Lootr). Strict upper limit: default 30, hard max 60.",
+                        List.of(
+                                new LlmModels.ToolParameter("filter", "string", "Optional item ID or keyword filter (e.g. 'ingot', 'ore', 'ae2')", false),
+                                new LlmModels.ToolParameter("limit", "integer", "Max item entries to return across all sections (default 30, hard max 60)", false)
+                        )
+                );
+            }
+
+            @Override
+            public String execute(JsonObject args) {
+                String filter = args.has("filter") ? args.get("filter").getAsString() : "";
+                int limit = args.has("limit")
+                        ? args.get("limit").getAsInt()
+                        : StorageAggregator.DEFAULT_STOCK_SUMMARY_LIMIT;
+                StorageAggregator.StorageSnapshot snap = StorageAggregator.collect(playerSupplier.get(), storageScanRadius);
+                return StorageAggregator.formatStockSummary(snap, filter, limit);
+            }
+        });
+
         // 11. Propose .mcfunction script (staged for safety approval)
         tools.add(new AgentTool() {
             @Override
@@ -931,9 +956,11 @@ public final class JeaToolRegistry {
             });
         }
 
-        // Filter out any tools disabled by the modpack creator in config/justenoughagents-modpack.toml
-        tools.removeIf(t -> t != null && t.definition() != null
-                && com.justenoughagents.config.JeaModpackConfig.isToolDisabled(t.definition().name()));
+        // Filter out disabled tools and guarantee zero duplicate tool registrations
+        java.util.Set<String> seenNames = new java.util.HashSet<>();
+        tools.removeIf(t -> t == null || t.definition() == null || t.definition().name() == null
+                || com.justenoughagents.config.JeaModpackConfig.isToolDisabled(t.definition().name())
+                || !seenNames.add(t.definition().name()));
 
         return tools;
     }

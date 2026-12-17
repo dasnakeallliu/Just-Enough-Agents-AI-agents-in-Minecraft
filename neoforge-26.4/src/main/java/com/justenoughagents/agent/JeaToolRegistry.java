@@ -887,7 +887,34 @@ public final class JeaToolRegistry {
             }
         });
 
-        // 26+. Third-party Addon Tools registered via JeaApi / JeaRegisterEvent
+        // 26. Stock Summary (Stock Conclude) — bounded summary across Player Inventory, Modded Storage > Chests (Lootr ignored)
+        tools.add(new AgentTool() {
+            @Override
+            public LlmModels.ToolDefinition definition() {
+                return new LlmModels.ToolDefinition(
+                        "stock_summary",
+                        "Concludes and summarizes available stock across Player Inventory, Modded Storage Systems (AE2, Refined Storage, Occultism, Mekanism QIO — prioritized over chests), and Nearby Chests (ignoring Lootr chests) with a strict upper limit (default 30, hard max 60).",
+                        List.of(
+                                new LlmModels.ToolParameter("limit", "integer", "Max distinct items to return (default 30, hard max 60)", false),
+                                new LlmModels.ToolParameter("filter", "string", "Optional item ID or keyword substring filter", false)
+                        )
+                );
+            }
+
+            @Override
+            public String execute(JsonObject args) {
+                Player p = playerSupplier != null ? playerSupplier.get() : null;
+                if (p == null) return "No player available to summarize stock.";
+                int requestedLimit = args != null && args.has("limit")
+                        ? args.get("limit").getAsInt()
+                        : StorageAggregator.DEFAULT_STOCK_SUMMARY_LIMIT;
+                String filter = args != null && args.has("filter") ? args.get("filter").getAsString() : "";
+                StorageAggregator.StorageSnapshot snap = StorageAggregator.collect(p, storageScanRadius);
+                return StorageAggregator.formatStockSummary(snap, filter, requestedLimit);
+            }
+        });
+
+        // 27+. Third-party Addon Tools registered via JeaApi / JeaRegisterEvent
         for (com.justenoughagents.api.JeaAddonTool addonTool : com.justenoughagents.api.JeaApi.getRegisteredTools()) {
             List<LlmModels.ToolParameter> mappedParams = new ArrayList<>();
             if (addonTool.parameters() != null) {
@@ -931,9 +958,11 @@ public final class JeaToolRegistry {
             });
         }
 
-        // Filter out any tools disabled by the modpack creator in config/justenoughagents-modpack.toml
-        tools.removeIf(t -> t != null && t.definition() != null
-                && com.justenoughagents.config.JeaModpackConfig.isToolDisabled(t.definition().name()));
+        // Filter out disabled tools and guarantee zero duplicate tool names
+        java.util.Set<String> seenNames = new java.util.HashSet<>();
+        tools.removeIf(t -> t == null || t.definition() == null
+                || com.justenoughagents.config.JeaModpackConfig.isToolDisabled(t.definition().name())
+                || !seenNames.add(t.definition().name()));
 
         return tools;
     }

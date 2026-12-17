@@ -10,6 +10,9 @@ import com.justenoughagents.config.JeaConfig;
 import com.justenoughagents.crafting.CraftingTreeResult;
 import com.justenoughagents.crafting.CraftingTreeSolver;
 import com.justenoughagents.crafting.Minecraft1710RecipeSource;
+import com.justenoughagents.llm.ContextTokenTracker;
+import com.justenoughagents.llm.LlmClient;
+import com.justenoughagents.llm.LlmClientFactory;
 import com.justenoughagents.llm.LlmErrorTranslator;
 import com.justenoughagents.llm.LlmModels;
 import com.justenoughagents.llm.LlmProviderType;
@@ -24,6 +27,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Client-side session state for saved chats, HUD toasts, crafting trees, and Local MCP (1.7.10, Java 8).
@@ -34,6 +38,8 @@ public final class ClientSessionState {
         public String title;
         public final List<LlmModels.ChatMessage> messages = new ArrayList<LlmModels.ChatMessage>();
         public long updatedAtMs;
+        public int lastReportedPromptTokens = 0;
+        public int lastReportedHistorySize = 0;
 
         public ChatSession(String id, String title) {
             this.id = id;
@@ -48,11 +54,16 @@ public final class ClientSessionState {
 
     private volatile boolean busy = false;
     private volatile String activeStatus = "";
+    private volatile String activeThinking = "";
     private volatile String hudTitle = "";
     private volatile String hudResponseText = "";
     private volatile long hudResponseTimestampMs = 0L;
     private volatile CraftingTreeResult lastCraftingResult;
     private volatile StorageAggregator.StorageSnapshot serverStorageSnapshot = StorageAggregator.StorageSnapshot.empty();
+    private volatile String draftChatText = "";
+    private volatile String draftCraftItem = "";
+    private volatile String draftCraftQty = "1";
+    private volatile String pendingStatusNotice = "";
 
     private ClientSessionState() {
         activeSession = new ChatSession(UUID.randomUUID().toString().substring(0, 8), "New Chat");
@@ -92,6 +103,7 @@ public final class ClientSessionState {
 
     public boolean isBusy() { return busy; }
     public String getActiveStatus() { return activeStatus; }
+    public String getActiveThinking() { return activeThinking; }
     public String getHudTitle() { return hudTitle; }
     public String getHudResponseText() { return hudResponseText; }
     public long getHudResponseTimestampMs() { return hudResponseTimestampMs; }
@@ -99,6 +111,33 @@ public final class ClientSessionState {
     public StorageAggregator.StorageSnapshot getServerStorageSnapshot() { return serverStorageSnapshot; }
     public void setServerStorageSnapshot(StorageAggregator.StorageSnapshot snap) {
         this.serverStorageSnapshot = snap == null ? StorageAggregator.StorageSnapshot.empty() : snap;
+    }
+
+    public String getDraftChatText() { return draftChatText == null ? "" : draftChatText; }
+    public void setDraftChatText(String text) { this.draftChatText = text == null ? "" : text; }
+    public String getDraftCraftItem() { return draftCraftItem == null ? "" : draftCraftItem; }
+    public void setDraftCraftItem(String text) { this.draftCraftItem = text == null ? "" : text; }
+    public String getDraftCraftQty() { return (draftCraftQty == null || draftCraftQty.isEmpty()) ? "1" : draftCraftQty; }
+    public void setDraftCraftQty(String text) { this.draftCraftQty = text == null ? "1" : text; }
+
+    public synchronized String consumeStatusNotice() {
+        String notice = this.pendingStatusNotice;
+        this.pendingStatusNotice = "";
+        return notice == null ? "" : notice;
+    }
+
+    public int getActiveSessionMaxTokens() {
+        LlmProviderType type = JeaConfig.activeProvider != null ? JeaConfig.activeProvider : LlmProviderType.OPENAI;
+        return ContextTokenTracker.maxContextTokens(type, JeaConfig.resolveModel(type));
+    }
+
+    public synchronized int getActiveSessionUsedTokens() {
+        int sysChars = AgentOrchestrator.getCachedSystemPromptChars();
+        return ContextTokenTracker.calculateUsedTokens(
+                activeSession.lastReportedPromptTokens,
+                activeSession.lastReportedHistorySize,
+                sysChars,
+                activeSession.messages);
     }
 
     public void pushHudMessage(String title, String body) {
@@ -184,12 +223,14 @@ public final class ClientSessionState {
         }
         JeaNetwork.requestStorageSync();
 
+        // Keep the user-visible chat query short and player-friendly; deep NBT/OreDict stays in inspect_target.
         String enriched = optionalTarget != null
-                ? "[Looked-At Context]\n" + optionalTarget.toPromptContext() + "\n\n[User Question]\n" + userPrompt
+                ? "[Look Target] " + optionalTarget.toShortSummary() + "\n" + userPrompt
                 : userPrompt;
 
         final ChatSession targetSession;
         final List<LlmModels.ChatMessage> historySnapshot;
+        final int preTurnUsedTokens;
         synchronized (this) {
             targetSession = activeSession;
             if (targetSession.messages.isEmpty() || "New Chat".equals(targetSession.title)) {
@@ -201,30 +242,83 @@ public final class ClientSessionState {
             sessions.remove(targetSession);
             sessions.add(0, targetSession);
             historySnapshot = new ArrayList<LlmModels.ChatMessage>(targetSession.messages);
+            preTurnUsedTokens = ContextTokenTracker.calculateUsedTokens(
+                    targetSession.lastReportedPromptTokens,
+                    targetSession.lastReportedHistorySize,
+                    AgentOrchestrator.getCachedSystemPromptChars(),
+                    targetSession.messages);
         }
 
         busy = true;
         activeStatus = "Contacting AI Agent...";
+        activeThinking = "";
         if (showInHud) pushHudMessage(optionalTarget != null ? optionalTarget.displayName() : "AI Agent", activeStatus);
 
         final Minecraft mc = Minecraft.getMinecraft();
-        List<AgentTool> tools = JeaToolRegistry.buildDefaultTools(
+        final List<AgentTool> tools = JeaToolRegistry.buildDefaultTools(
                 () -> optionalTarget != null ? optionalTarget : TargetInspector.inspectPlayerLook(mc.thePlayer, JeaConfig.inspectReach, true),
                 () -> mc.thePlayer, JeaConfig.storageScanRadius, JeaConfig.maxCommandBatch);
         final LlmModels.LlmConfig config = buildClientLlmConfig();
+        final int maxContextTokens = ContextTokenTracker.maxContextTokens(config.providerType(), config.model());
+        final AtomicReference<String> thinkingRef = new AtomicReference<String>("");
 
-        return AgentOrchestrator.runAgentAsync(
-                config, historySnapshot, tools, JeaConfig.maxAgentSteps,
+        CompletableFuture<List<LlmModels.ChatMessage>> preparedHistoryFuture;
+        if (ContextTokenTracker.shouldAutoCompress(JeaConfig.autoCompressChat, preTurnUsedTokens, maxContextTokens, historySnapshot.size())) {
+            preparedHistoryFuture = AgentOrchestrator.supplyAsync(() -> {
+                activeStatus = "Auto-compressing older chat context...";
+                if (showInHud) pushHudMessage(optionalTarget != null ? optionalTarget.displayName() : "AI Agent", activeStatus);
+                LlmClient summaryClient = null;
+                try {
+                    summaryClient = LlmClientFactory.create(config.providerType());
+                } catch (Exception ignored) {
+                }
+                ContextTokenTracker.CompressionResult res = ContextTokenTracker.compressHistory(
+                        historySnapshot, ContextTokenTracker.KEEP_RECENT_MESSAGES, summaryClient, config);
+                if (res.compressed()) {
+                    synchronized (ClientSessionState.this) {
+                        targetSession.messages.clear();
+                        targetSession.messages.addAll(res.messages());
+                        targetSession.lastReportedPromptTokens = 0;
+                        targetSession.lastReportedHistorySize = 0;
+                        targetSession.updatedAtMs = System.currentTimeMillis();
+                        pendingStatusNotice = "Context auto-compressed (" + res.compressedCount()
+                                + " older messages handed over" + (res.usedLlm() ? "" : ", extractive") + ").";
+                    }
+                    return new ArrayList<LlmModels.ChatMessage>(res.messages());
+                }
+                return historySnapshot;
+            });
+        } else {
+            preparedHistoryFuture = CompletableFuture.completedFuture(historySnapshot);
+        }
+
+        return preparedHistoryFuture.thenCompose(preparedHistory -> AgentOrchestrator.runAgentAsync(
+                config, preparedHistory, tools, JeaConfig.maxAgentSteps,
                 status -> {
                     activeStatus = status;
                     if (showInHud) pushHudMessage(optionalTarget != null ? optionalTarget.displayName() : "AI Agent", status);
                 },
                 delta -> {
                     if (showInHud) pushHudMessage(optionalTarget != null ? optionalTarget.displayName() : "AI Agent", delta);
+                },
+                thinking -> {
+                    String safe = thinking == null ? "" : thinking;
+                    thinkingRef.set(safe);
+                    activeThinking = safe;
+                },
+                promptTokens -> {
+                    if (promptTokens != null && promptTokens.intValue() > 0) {
+                        synchronized (ClientSessionState.this) {
+                            targetSession.lastReportedPromptTokens = promptTokens.intValue();
+                            targetSession.lastReportedHistorySize = targetSession.messages.size();
+                        }
+                    }
                 }
-        ).whenComplete((answer, err) -> {
+        )).whenComplete((answer, err) -> {
             busy = false;
             activeStatus = "";
+            String capturedThinking = thinkingRef.get();
+            activeThinking = "";
             String finalText;
             if (err != null) {
                 finalText = LlmErrorTranslator.translate(config.providerType().getDisplayName(), err);
@@ -234,7 +328,7 @@ public final class ClientSessionState {
                 finalText = answer;
             }
             synchronized (ClientSessionState.this) {
-                targetSession.messages.add(LlmModels.ChatMessage.assistant(finalText));
+                targetSession.messages.add(LlmModels.ChatMessage.assistant(finalText, capturedThinking));
                 targetSession.updatedAtMs = System.currentTimeMillis();
             }
             if (showInHud) pushHudMessage(optionalTarget != null ? optionalTarget.displayName() : "AI Agent", finalText);

@@ -61,6 +61,27 @@ public final class TargetInspector {
         public String nbtSummary() { return nbtSummary; }
         public ItemStack iconStack() { return iconStack; }
 
+        /**
+         * Short, player-friendly 1-line summary for Sight HUD and user chat bubbles.
+         * Deep NBT & OreDict details remain in {@link #toPromptContext()} (used by inspect_target).
+         */
+        public String toShortSummary() {
+            StringBuilder sb = new StringBuilder();
+            sb.append(isEntity ? "Entity: " : (hasPos ? "Block: " : "Item: "))
+                    .append(displayName != null && !displayName.isEmpty() ? displayName : registryId);
+            if (!isEntity && registryId != null && !registryId.isEmpty()) {
+                sb.append(" (").append(registryId);
+                if (modId != null && !modId.isEmpty() && !"entity".equals(modId)) {
+                    sb.append(", ").append(modId);
+                }
+                sb.append(")");
+            }
+            if (hasPos) {
+                sb.append(" @ [").append(blockX).append(", ").append(blockY).append(", ").append(blockZ).append("]");
+            }
+            return sb.toString();
+        }
+
         public String toPromptContext() {
             StringBuilder sb = new StringBuilder();
             sb.append(isEntity ? "Entity: " : "Block: ").append(displayName)

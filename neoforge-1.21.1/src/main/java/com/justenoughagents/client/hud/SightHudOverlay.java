@@ -2,6 +2,7 @@ package com.justenoughagents.client.hud;
 
 import com.justenoughagents.agent.TargetInspector;
 import com.justenoughagents.client.compat.JadeCompat;
+import com.justenoughagents.client.gui.RichTextRenderer;
 import com.justenoughagents.config.JeaClientConfig;
 import com.justenoughagents.network.ClientSessionState;
 import net.minecraft.client.DeltaTracker;
@@ -10,7 +11,6 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.LayeredDraw;
 import net.minecraft.network.chat.Component;
-import net.minecraft.util.FormattedCharSequence;
 
 import java.util.List;
 
@@ -95,7 +95,11 @@ public final class SightHudOverlay implements LayeredDraw.Layer {
 
             String hudHint = Component.translatable("jea.hud.hint").getString();
             if (JeaClientConfig.HUD_SHOW_MOD_NAME.get()) {
-                String modLine = font.plainSubstrByWidth(target.registryId(), cardWidth - (textX - baseX) - 6);
+                String shortSub = target.modId();
+                if (target.isEntity() && target.properties() != null && target.properties().containsKey("health")) {
+                    shortSub = target.modId() + " · HP " + target.properties().get("health");
+                }
+                String modLine = font.plainSubstrByWidth(shortSub, cardWidth - (textX - baseX) - 6);
                 g.drawString(font, modLine, textX, currentY + 16, SUB_COLOR, false);
                 g.drawString(font, hudHint, baseX + 6, currentY + 28, HINT_COLOR, false);
             } else {
@@ -104,15 +108,16 @@ public final class SightHudOverlay implements LayeredDraw.Layer {
             currentY += boxHeight + 4;
         }
 
-        // 2. Inline Quick-Ask Answer Card
+        // 2. Inline Quick-Ask Answer Card (with Markdown, Emoji normalization & Inline ItemStack icons)
         if (hasHudResponse) {
-            int maxRespWidth = 220;
+            int maxRespWidth = 232;
             if (baseX + maxRespWidth > screenWidth - 6) {
                 baseX = Math.max(6, screenWidth - maxRespWidth - 6);
             }
-            List<FormattedCharSequence> wrapped = font.split(Component.literal(state.getHudResponseText()), maxRespWidth - 12);
+            List<RichTextRenderer.WrappedRichLine> wrapped = RichTextRenderer.layout(font, state.getHudResponseText(), maxRespWidth - 12, BODY_COLOR);
             int maxLines = Math.min(wrapped.size(), 10);
-            int respHeight = 18 + (maxLines * 10) + (wrapped.size() > maxLines ? 10 : 4);
+            int lineH = 11;
+            int respHeight = 18 + (maxLines * lineH) + (wrapped.size() > maxLines ? 11 : 4);
             if (currentY + respHeight > screenHeight - 6) {
                 currentY = Math.max(6, screenHeight - respHeight - 6);
             }
@@ -121,10 +126,10 @@ public final class SightHudOverlay implements LayeredDraw.Layer {
             String header = (state.isBusy() ? "* " : "") + "JEA: " + state.getHudTitle();
             g.drawString(font, font.plainSubstrByWidth(header, maxRespWidth - 12), baseX + 6, currentY + 5, TITLE_COLOR, true);
 
-            int lineY = currentY + 17;
+            int lineY = currentY + 18;
             for (int i = 0; i < maxLines; i++) {
-                g.drawString(font, wrapped.get(i), baseX + 6, lineY, BODY_COLOR, false);
-                lineY += 10;
+                RichTextRenderer.drawLine(g, font, wrapped.get(i), baseX + 6, lineY);
+                lineY += lineH;
             }
             if (wrapped.size() > maxLines) {
                 g.drawString(font, Component.translatable("jea.hud.more").getString(), baseX + 6, lineY, HINT_COLOR, false);

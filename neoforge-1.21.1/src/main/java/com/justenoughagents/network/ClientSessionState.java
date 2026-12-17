@@ -15,6 +15,9 @@ import com.justenoughagents.config.JeaClientConfig;
 import com.justenoughagents.crafting.CraftingTreeResult;
 import com.justenoughagents.crafting.CraftingTreeSolver;
 import com.justenoughagents.crafting.MinecraftRecipeSource;
+import com.justenoughagents.llm.ContextTokenTracker;
+import com.justenoughagents.llm.LlmClient;
+import com.justenoughagents.llm.LlmClientFactory;
 import com.justenoughagents.llm.LlmModels;
 import com.justenoughagents.llm.LlmProviderType;
 import com.justenoughagents.mcp.LocalMcpServer;
@@ -45,6 +48,8 @@ public final class ClientSessionState {
         public String title;
         public long updatedAtMs;
         public final List<LlmModels.ChatMessage> messages = new ArrayList<>();
+        public int lastPromptTokens = -1;
+        public int lastPromptMessageCount = -1;
 
         public ChatSession(String id, String title, long updatedAtMs) {
             this.id = id;
@@ -58,7 +63,9 @@ public final class ClientSessionState {
     private boolean loadedFromDisk = false;
 
     private volatile String activeStatus = "";
+    private volatile String activeThinking = "";
     private volatile boolean busy = false;
+    private String pendingStatusNotice = "";
 
     // Floating Sight HUD response card
     private volatile String hudTitle = "";
@@ -151,13 +158,45 @@ public final class ClientSessionState {
     public synchronized void clearChatHistory() {
         ensureLoaded();
         activeSession.messages.clear();
+        activeSession.lastPromptTokens = -1;
+        activeSession.lastPromptMessageCount = -1;
         activeSession.title = "New Chat";
         activeSession.updatedAtMs = System.currentTimeMillis();
         saveChatsToDiskAsync();
     }
 
+    public synchronized int getActiveSessionUsedTokens() {
+        ensureLoaded();
+        return ContextTokenTracker.resolveSessionUsedTokens(
+                activeSession.lastPromptTokens,
+                activeSession.lastPromptMessageCount,
+                AgentOrchestrator.DEFAULT_SYSTEM_PROMPT,
+                activeSession.messages
+        );
+    }
+
+    public int getActiveSessionMaxTokens(LlmProviderType provider, String model) {
+        return ContextTokenTracker.maxContextTokens(provider, model);
+    }
+
+    public synchronized String consumeNotice() {
+        String n = pendingStatusNotice;
+        pendingStatusNotice = "";
+        return n;
+    }
+
+    private synchronized void setPendingNotice(String notice) {
+        if (notice != null && !notice.isBlank()) {
+            this.pendingStatusNotice = notice;
+        }
+    }
+
     public String getActiveStatus() {
         return activeStatus;
+    }
+
+    public String getActiveThinking() {
+        return activeThinking;
     }
 
     public boolean isBusy() {
@@ -300,14 +339,18 @@ public final class ClientSessionState {
         }
 
         String enrichedPrompt = optionalTarget != null
-                ? "[Looked-At Context]\n" + optionalTarget.toPromptContext() + "\n\n[User Question]\n" + userPrompt
+                ? "[Target: " + optionalTarget.toShortSummary() + "]\n" + userPrompt
                 : userPrompt;
 
         final ChatSession targetSession;
         final List<LlmModels.ChatMessage> historySnapshot;
+        final int reportedPromptTokens;
+        final int reportedMessageCount;
         synchronized (this) {
             ensureLoaded();
             targetSession = activeSession;
+            reportedPromptTokens = targetSession.lastPromptTokens;
+            reportedMessageCount = targetSession.lastPromptMessageCount;
             if (targetSession.messages.isEmpty() || "New Chat".equals(targetSession.title)) {
                 String cleanTitle = (optionalTarget != null ? optionalTarget.displayName() + ": " : "") + userPrompt.trim();
                 cleanTitle = cleanTitle.replaceAll("\\s+", " ");
@@ -324,6 +367,7 @@ public final class ClientSessionState {
 
         busy = true;
         activeStatus = "Contacting AI Agent...";
+        activeThinking = "";
         if (showInHud) {
             pushHudMessage(optionalTarget != null ? optionalTarget.displayName() : "AI Agent", activeStatus);
         }
@@ -346,9 +390,87 @@ public final class ClientSessionState {
                     JeaApiKeyStore.getExternalMcpToken()
             ));
         }
-        return AgentOrchestrator.runAgentAsync(
+        java.util.concurrent.atomic.AtomicReference<String> capturedThinking = new java.util.concurrent.atomic.AtomicReference<>("");
+        boolean autoCompressEnabled = JeaClientConfig.isAutoCompressChatEnabled();
+        int maxContextTokens = ContextTokenTracker.maxContextTokens(config.providerType(), config.model());
+        int preTurnUsedTokens = ContextTokenTracker.resolveSessionUsedTokens(
+                reportedPromptTokens,
+                reportedMessageCount,
+                AgentOrchestrator.DEFAULT_SYSTEM_PROMPT,
+                historySnapshot
+        );
+
+        CompletableFuture<List<LlmModels.ChatMessage>> preparedHistoryFuture;
+        if (ContextTokenTracker.shouldAutoCompress(autoCompressEnabled, preTurnUsedTokens, maxContextTokens, historySnapshot.size())) {
+            activeStatus = "Auto-compressing older chat context...";
+            preparedHistoryFuture = CompletableFuture.supplyAsync(() -> {
+                java.util.function.Function<String, String> summarizer = null;
+                boolean canUseLlm = config.providerType() != null
+                        && config.providerType() != LlmProviderType.MCP_AGENT
+                        && (!config.providerType().requiresApiKey()
+                        || (config.apiKey() != null && !config.apiKey().isBlank()));
+                if (canUseLlm) {
+                    summarizer = prompt -> {
+                        try {
+                            LlmClient client = LlmClientFactory.create(config.providerType());
+                            LlmModels.LlmConfig sumCfg = new LlmModels.LlmConfig(
+                                    config.providerType(),
+                                    config.baseUrl(),
+                                    config.apiKey(),
+                                    config.model(),
+                                    0.2,
+                                    Math.min(Math.max(256, config.maxTokens()), 768),
+                                    Math.min(config.timeoutSeconds(), 30),
+                                    LlmModels.ThinkingDepth.OFF
+                            );
+                            LlmModels.LlmRequest req = new LlmModels.LlmRequest(
+                                    sumCfg,
+                                    List.of(
+                                            LlmModels.ChatMessage.system("You summarize earlier Minecraft assistant conversations into compact, accurate handover notes."),
+                                            LlmModels.ChatMessage.user(prompt)
+                                    ),
+                                    List.of()
+                            );
+                            LlmModels.LlmResponse resp = client.chat(req, null);
+                            return resp != null ? resp.text() : null;
+                        } catch (Exception ignored) {
+                            return null;
+                        }
+                    };
+                }
+                ContextTokenTracker.HandoverResult handover = ContextTokenTracker.compressHistoryIfNeeded(
+                        historySnapshot,
+                        AgentOrchestrator.DEFAULT_SYSTEM_PROMPT,
+                        preTurnUsedTokens,
+                        maxContextTokens,
+                        true,
+                        summarizer
+                );
+                if (handover.compressed()) {
+                    synchronized (this) {
+                        targetSession.messages.clear();
+                        targetSession.messages.addAll(handover.messages());
+                        targetSession.lastPromptTokens = -1;
+                        targetSession.lastPromptMessageCount = -1;
+                        targetSession.updatedAtMs = System.currentTimeMillis();
+                        saveChatsToDiskAsync();
+                    }
+                    setPendingNotice(handover.notice());
+                    activeStatus = handover.notice();
+                    if (showInHud) {
+                        pushHudMessage(optionalTarget != null ? optionalTarget.displayName() : "AI Agent", handover.notice());
+                    }
+                    return handover.messages();
+                }
+                return historySnapshot;
+            });
+        } else {
+            preparedHistoryFuture = CompletableFuture.completedFuture(historySnapshot);
+        }
+
+        return preparedHistoryFuture.thenCompose(effectiveHistory -> AgentOrchestrator.runAgentAsync(
                 config,
-                historySnapshot,
+                effectiveHistory,
                 tools,
                 JeaClientConfig.MAX_AGENT_STEPS.get(),
                 status -> {
@@ -361,10 +483,25 @@ public final class ClientSessionState {
                     if (showInHud) {
                         pushHudMessage(optionalTarget != null ? optionalTarget.displayName() : "AI Agent", delta);
                     }
+                },
+                thinking -> {
+                    String t = thinking == null ? "" : thinking;
+                    capturedThinking.set(t);
+                    activeThinking = t;
+                },
+                promptTokens -> {
+                    if (promptTokens != null && promptTokens > 0) {
+                        synchronized (this) {
+                            targetSession.lastPromptTokens = promptTokens;
+                            targetSession.lastPromptMessageCount = effectiveHistory.size();
+                        }
+                    }
                 }
-        ).whenComplete((answer, err) -> {
+        )).whenComplete((answer, err) -> {
             busy = false;
             activeStatus = "";
+            String finalThinking = capturedThinking.get();
+            activeThinking = "";
             String finalText;
             if (err != null) {
                 finalText = com.justenoughagents.llm.LlmErrorTranslator.translate(
@@ -375,7 +512,7 @@ public final class ClientSessionState {
                 finalText = answer;
             }
             synchronized (this) {
-                targetSession.messages.add(LlmModels.ChatMessage.assistant(finalText));
+                targetSession.messages.add(LlmModels.ChatMessage.assistant(finalText, finalThinking));
                 targetSession.updatedAtMs = System.currentTimeMillis();
                 saveChatsToDiskAsync();
             }
@@ -417,9 +554,11 @@ public final class ClientSessionState {
                         JsonObject mObj = mEl.getAsJsonObject();
                         String roleStr = mObj.has("role") ? mObj.get("role").getAsString() : "USER";
                         String content = mObj.has("content") ? mObj.get("content").getAsString() : "";
+                        String thinking = mObj.has("thinking") && !mObj.get("thinking").isJsonNull()
+                                ? mObj.get("thinking").getAsString() : null;
                         LlmModels.Role role = "ASSISTANT".equalsIgnoreCase(roleStr) ? LlmModels.Role.ASSISTANT : LlmModels.Role.USER;
                         session.messages.add(role == LlmModels.Role.ASSISTANT
-                                ? LlmModels.ChatMessage.assistant(content)
+                                ? LlmModels.ChatMessage.assistant(content, thinking)
                                 : LlmModels.ChatMessage.user(content));
                     }
                 }
@@ -442,6 +581,9 @@ public final class ClientSessionState {
                     JsonObject mObj = new JsonObject();
                     mObj.addProperty("role", m.role().name());
                     mObj.addProperty("content", m.content() == null ? "" : m.content());
+                    if (m.hasThinking()) {
+                        mObj.addProperty("thinking", m.thinking());
+                    }
                     msgs.add(mObj);
                 }
             }

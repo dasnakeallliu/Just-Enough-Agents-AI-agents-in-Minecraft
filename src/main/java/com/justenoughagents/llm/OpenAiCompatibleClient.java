@@ -131,6 +131,31 @@ public class OpenAiCompatibleClient implements LlmClient {
         if (message.has("content") && !message.get("content").isJsonNull()) {
             text = message.get("content").getAsString();
         }
+        StringBuilder thinking = new StringBuilder();
+        if (message.has("reasoning_content") && !message.get("reasoning_content").isJsonNull()) {
+            String rc = message.get("reasoning_content").getAsString();
+            if (!rc.isBlank()) {
+                thinking.append(rc.trim());
+            }
+        } else if (message.has("reasoning") && !message.get("reasoning").isJsonNull() && message.get("reasoning").isJsonPrimitive()) {
+            String r = message.get("reasoning").getAsString();
+            if (!r.isBlank()) {
+                thinking.append(r.trim());
+            }
+        }
+        // Extract inline <think>...</think> blocks emitted by local reasoning models (e.g. Ollama DeepSeek-R1)
+        if (text.contains("<think>") && text.contains("</think>")) {
+            int start = text.indexOf("<think>");
+            int end = text.indexOf("</think>", start + 7);
+            if (start >= 0 && end > start) {
+                String extracted = text.substring(start + 7, end).trim();
+                if (!extracted.isEmpty()) {
+                    if (!thinking.isEmpty()) thinking.append("\n");
+                    thinking.append(extracted);
+                }
+                text = (text.substring(0, start) + text.substring(end + 8)).trim();
+            }
+        }
         List<LlmModels.ToolCall> toolCalls = new ArrayList<>();
         if (message.has("tool_calls") && message.get("tool_calls").isJsonArray()) {
             for (JsonElement el : message.getAsJsonArray("tool_calls")) {
@@ -160,7 +185,20 @@ public class OpenAiCompatibleClient implements LlmClient {
                 toolCalls.add(new LlmModels.ToolCall(id, name, args));
             }
         }
-        return new LlmModels.LlmResponse(text, toolCalls, finishReason, Map.of());
+        Map<String, Object> metadata = new java.util.LinkedHashMap<>();
+        if (root.has("usage") && root.get("usage").isJsonObject()) {
+            JsonObject usage = root.getAsJsonObject("usage");
+            if (usage.has("prompt_tokens") && usage.get("prompt_tokens").isJsonPrimitive()) {
+                metadata.put("prompt_tokens", usage.get("prompt_tokens").getAsInt());
+            }
+            if (usage.has("completion_tokens") && usage.get("completion_tokens").isJsonPrimitive()) {
+                metadata.put("completion_tokens", usage.get("completion_tokens").getAsInt());
+            }
+            if (usage.has("total_tokens") && usage.get("total_tokens").isJsonPrimitive()) {
+                metadata.put("total_tokens", usage.get("total_tokens").getAsInt());
+            }
+        }
+        return new LlmModels.LlmResponse(text, toolCalls, finishReason, metadata.isEmpty() ? Map.of() : Map.copyOf(metadata), thinking.toString());
     }
 
     @Override

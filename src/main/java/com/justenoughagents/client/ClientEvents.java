@@ -177,7 +177,7 @@ public final class ClientEvents {
             Minecraft mc = Minecraft.getInstance();
             TargetInspector.TargetInfo target = TargetInspector.inspectPlayerLook(mc.player, JeaClientConfig.INSPECT_REACH.get());
             String payload = target != null
-                    ? "[Looked-At Context]\n" + target.toPromptContext() + "\n\n[In-Game Chat]\n" + userMsg
+                    ? "[Target: " + target.toShortSummary() + "]\n" + userMsg
                     : userMsg;
             LocalMcpServer.getInstance().enqueuePlayerMessage(payload);
 

@@ -80,13 +80,19 @@ public final class LlmModels {
         private final List<ToolCall> toolCalls;
         private final String toolCallId;
         private final String toolName;
+        private final String thinking;
 
         public ChatMessage(Role role, String content, List<ToolCall> toolCalls, String toolCallId, String toolName) {
+            this(role, content, toolCalls, toolCallId, toolName, "");
+        }
+
+        public ChatMessage(Role role, String content, List<ToolCall> toolCalls, String toolCallId, String toolName, String thinking) {
             this.role = role;
             this.content = content;
             this.toolCalls = toolCalls == null ? Collections.<ToolCall>emptyList() : Collections.unmodifiableList(new ArrayList<ToolCall>(toolCalls));
             this.toolCallId = toolCallId;
             this.toolName = toolName;
+            this.thinking = thinking == null ? "" : thinking;
         }
 
         public Role role() { return role; }
@@ -94,25 +100,31 @@ public final class LlmModels {
         public List<ToolCall> toolCalls() { return toolCalls; }
         public String toolCallId() { return toolCallId; }
         public String toolName() { return toolName; }
+        public String thinking() { return thinking; }
+        public boolean hasThinking() { return thinking != null && !thinking.trim().isEmpty(); }
 
         public static ChatMessage system(String content) {
-            return new ChatMessage(Role.SYSTEM, content, null, null, null);
+            return new ChatMessage(Role.SYSTEM, content, null, null, null, "");
         }
 
         public static ChatMessage user(String content) {
-            return new ChatMessage(Role.USER, content, null, null, null);
+            return new ChatMessage(Role.USER, content, null, null, null, "");
         }
 
         public static ChatMessage assistant(String content) {
-            return new ChatMessage(Role.ASSISTANT, content, null, null, null);
+            return new ChatMessage(Role.ASSISTANT, content, null, null, null, "");
+        }
+
+        public static ChatMessage assistant(String content, String thinking) {
+            return new ChatMessage(Role.ASSISTANT, content, null, null, null, thinking);
         }
 
         public static ChatMessage assistantWithTools(String content, List<ToolCall> calls) {
-            return new ChatMessage(Role.ASSISTANT, content == null ? "" : content, calls, null, null);
+            return new ChatMessage(Role.ASSISTANT, content == null ? "" : content, calls, null, null, "");
         }
 
         public static ChatMessage toolResult(String toolCallId, String toolName, String content) {
-            return new ChatMessage(Role.TOOL, content == null ? "" : content, null, toolCallId, toolName);
+            return new ChatMessage(Role.TOOL, content == null ? "" : content, null, toolCallId, toolName, "");
         }
     }
 
@@ -230,18 +242,39 @@ public final class LlmModels {
         private final List<ToolCall> toolCalls;
         private final String finishReason;
         private final Map<String, Object> metadata;
+        private final String thinking;
 
         public LlmResponse(String text, List<ToolCall> toolCalls, String finishReason, Map<String, Object> metadata) {
+            this(text, toolCalls, finishReason, metadata, "");
+        }
+
+        public LlmResponse(String text, List<ToolCall> toolCalls, String finishReason, Map<String, Object> metadata, String thinking) {
             this.text = text == null ? "" : text;
             this.toolCalls = toolCalls == null ? Collections.<ToolCall>emptyList() : toolCalls;
             this.finishReason = finishReason;
             this.metadata = metadata == null ? Collections.<String, Object>emptyMap() : metadata;
+            this.thinking = thinking == null ? "" : thinking;
         }
 
         public String text() { return text; }
         public List<ToolCall> toolCalls() { return toolCalls; }
         public String finishReason() { return finishReason; }
         public Map<String, Object> metadata() { return metadata; }
+        public String thinking() { return thinking; }
+        public boolean hasThinking() { return thinking != null && !thinking.trim().isEmpty(); }
         public boolean hasToolCalls() { return toolCalls != null && !toolCalls.isEmpty(); }
+
+        public int promptTokens() {
+            if (metadata == null || metadata.isEmpty()) return -1;
+            String[] keys = new String[] { "prompt_tokens", "promptTokenCount", "input_tokens" };
+            for (String k : keys) {
+                Object val = metadata.get(k);
+                if (val instanceof Number) {
+                    int n = ((Number) val).intValue();
+                    if (n > 0) return n;
+                }
+            }
+            return -1;
+        }
     }
 }

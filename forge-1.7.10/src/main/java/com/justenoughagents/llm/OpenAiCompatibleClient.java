@@ -123,6 +123,13 @@ public class OpenAiCompatibleClient implements LlmClient {
         if (message.has("content") && !message.get("content").isJsonNull()) {
             text = message.get("content").getAsString();
         }
+        String thinking = "";
+        if (message.has("reasoning_content") && !message.get("reasoning_content").isJsonNull()) {
+            thinking = message.get("reasoning_content").getAsString();
+        } else if (message.has("reasoning") && !message.get("reasoning").isJsonNull()) {
+            JsonElement r = message.get("reasoning");
+            thinking = r.isJsonPrimitive() ? r.getAsString() : r.toString();
+        }
         List<LlmModels.ToolCall> toolCalls = new ArrayList<LlmModels.ToolCall>();
         if (message.has("tool_calls") && message.get("tool_calls").isJsonArray()) {
             JsonArray arr = message.getAsJsonArray("tool_calls");
@@ -145,7 +152,24 @@ public class OpenAiCompatibleClient implements LlmClient {
                 toolCalls.add(new LlmModels.ToolCall(id, name, argsObj));
             }
         }
-        return new LlmModels.LlmResponse(text, toolCalls, finishReason, Collections.<String, Object>emptyMap());
+        Map<String, Object> metadata = Collections.<String, Object>emptyMap();
+        if (root.has("usage") && root.get("usage").isJsonObject()) {
+            JsonObject usage = root.getAsJsonObject("usage");
+            Map<String, Object> meta = new HashMap<String, Object>();
+            if (usage.has("prompt_tokens") && !usage.get("prompt_tokens").isJsonNull()) {
+                meta.put("prompt_tokens", usage.get("prompt_tokens").getAsInt());
+            }
+            if (usage.has("completion_tokens") && !usage.get("completion_tokens").isJsonNull()) {
+                meta.put("completion_tokens", usage.get("completion_tokens").getAsInt());
+            }
+            if (usage.has("total_tokens") && !usage.get("total_tokens").isJsonNull()) {
+                meta.put("total_tokens", usage.get("total_tokens").getAsInt());
+            }
+            if (!meta.isEmpty()) {
+                metadata = Collections.unmodifiableMap(meta);
+            }
+        }
+        return new LlmModels.LlmResponse(text, toolCalls, finishReason, metadata, thinking);
     }
 
     @Override

@@ -35,6 +35,7 @@ public class QuickAskScreen extends GuiScreen {
     private final long openedAtMs = System.currentTimeMillis();
 
     private GuiTextField promptBox;
+    private String draftPrompt = "";
     private int panelX, panelY;
     private final int panelWidth = 316;
     private final int panelHeight = 108;
@@ -59,8 +60,12 @@ public class QuickAskScreen extends GuiScreen {
             this.panelY = Math.max(12, (this.height / 2) - (panelHeight / 2));
         }
 
+        if (this.promptBox != null) {
+            this.draftPrompt = this.promptBox.getText();
+        }
         this.promptBox = new GuiTextField(this.fontRendererObj, panelX + 10, panelY + 30, panelWidth - 68, 16);
         this.promptBox.setMaxStringLength(500);
+        this.promptBox.setText(this.draftPrompt);
         this.promptBox.setFocused(true);
 
         this.buttonList.add(new FlatButton(BTN_ASK, panelX + panelWidth - 52, panelY + 29, 44, 18,
@@ -182,6 +187,7 @@ public class QuickAskScreen extends GuiScreen {
             return;
         }
         this.promptBox.textboxKeyTyped(typedChar, keyCode);
+        this.draftPrompt = this.promptBox.getText();
     }
 
     @Override

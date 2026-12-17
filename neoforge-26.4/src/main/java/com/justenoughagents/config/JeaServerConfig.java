@@ -15,6 +15,7 @@ public final class JeaServerConfig {
     public static final ModConfigSpec.ConfigValue<String> SERVER_MODEL;
     public static final ModConfigSpec.ConfigValue<String> SERVER_BASE_URL;
     public static final ModConfigSpec.ConfigValue<String> SERVER_API_KEY;
+    public static final ModConfigSpec.IntValue MAX_AGENT_STEPS;
 
     public static final ModConfigSpec.BooleanValue ALLOW_SCRIPT_EXPORT;
     public static final ModConfigSpec.BooleanValue ALLOW_COMMAND_EXECUTION;
@@ -36,6 +37,8 @@ public final class JeaServerConfig {
                 .define("serverBaseUrl", "");
         SERVER_API_KEY = b.comment("API key for server-side agent (falls back to provider env var)")
                 .define("serverApiKey", "");
+        MAX_AGENT_STEPS = b.comment("Maximum ReAct tool-calling iterations per server /jea request (up to 20)")
+                .defineInRange("maxAgentSteps", 20, 1, 20);
         b.pop();
 
         b.push("safety");

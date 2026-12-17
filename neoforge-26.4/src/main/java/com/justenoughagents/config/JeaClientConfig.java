@@ -19,6 +19,8 @@ public final class JeaClientConfig {
     public static final ModConfigSpec.IntValue MAX_AGENT_STEPS;
     public static final ModConfigSpec.IntValue REQUEST_TIMEOUT_SECONDS;
     public static final ModConfigSpec.EnumValue<com.justenoughagents.llm.LlmModels.ThinkingDepth> THINKING_DEPTH;
+    public static final ModConfigSpec.BooleanValue SHOW_THINKING;
+    public static final ModConfigSpec.BooleanValue AUTO_COMPRESS_CHAT;
     public static final ModConfigSpec.EnumValue<com.justenoughagents.safety.ActionExecutionMode> ACTION_MODE;
 
     // Floating Sight HUD & Corner Windows
@@ -52,12 +54,16 @@ public final class JeaClientConfig {
                 .defineInRange("temperature", 0.3, 0.0, 2.0);
         MAX_TOKENS = b.comment("Maximum completion tokens")
                 .defineInRange("maxTokens", 2048, 128, 32768);
-        MAX_AGENT_STEPS = b.comment("Maximum ReAct tool-calling iterations per request")
-                .defineInRange("maxAgentSteps", 6, 1, 20);
+        MAX_AGENT_STEPS = b.comment("Maximum ReAct tool-calling iterations per request (up to 20)")
+                .defineInRange("maxAgentSteps", 20, 1, 20);
         REQUEST_TIMEOUT_SECONDS = b.comment("HTTP request timeout in seconds")
                 .defineInRange("requestTimeoutSeconds", 60, 5, 300);
         THINKING_DEPTH = b.comment("Reasoning / thinking depth for API providers that support it (OFF, LOW, MEDIUM, HIGH)")
                 .defineEnum("thinkingDepth", com.justenoughagents.llm.LlmModels.ThinkingDepth.MEDIUM);
+        SHOW_THINKING = b.comment("Display captured model reasoning/thinking blocks in the JEA chat feed")
+                .define("showThinking", true);
+        AUTO_COMPRESS_CHAT = b.comment("Automatically compress older chat messages into a structured handover summary when context usage reaches 80%")
+                .define("autoCompressChat", true);
         ACTION_MODE = b.comment("Agent action approval mode: ASK (always review), AUTO_SAFE (auto-run SAFE actions), TURBO (auto-run all non-blocked actions)")
                 .defineEnum("actionMode", com.justenoughagents.safety.ActionExecutionMode.ASK);
         b.pop();
@@ -113,6 +119,14 @@ public final class JeaClientConfig {
             return ACTION_MODE.get();
         } catch (Throwable ignored) {
             return com.justenoughagents.safety.ActionExecutionMode.ASK;
+        }
+    }
+
+    public static boolean isAutoCompressEnabled() {
+        try {
+            return AUTO_COMPRESS_CHAT.get();
+        } catch (Throwable ignored) {
+            return true;
         }
     }
 

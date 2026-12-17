@@ -54,6 +54,27 @@ public final class TargetInspector {
         public String nbtSummary() { return nbtSummary; }
         public ItemStack iconStack() { return iconStack; }
 
+        public String toShortSightSummary() {
+            String name = (displayName != null && !displayName.trim().isEmpty()) ? displayName.trim() : "";
+            String id = registryId != null ? registryId.trim() : "";
+            if (isEntity) {
+                if (!name.isEmpty()) {
+                    return name;
+                }
+                if (id.indexOf(':') >= 0) {
+                    return com.justenoughagents.client.gui.MarkdownRichText.formatFallbackEntityName(id);
+                }
+                return id;
+            }
+            if (name.isEmpty()) {
+                name = id;
+            }
+            if (!id.isEmpty() && !id.equalsIgnoreCase(name)) {
+                return name + " (" + id + ")";
+            }
+            return name;
+        }
+
         public String toPromptContext() {
             StringBuilder sb = new StringBuilder();
             sb.append(isEntity ? "Entity: " : "Block: ").append(displayName)

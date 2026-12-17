@@ -43,7 +43,108 @@ public final class StorageAggregator {
         }
     }
 
+    public static final int DEFAULT_STOCK_SUMMARY_LIMIT = 30;
+    public static final int MAX_STOCK_SUMMARY_LIMIT = 60;
+
     private StorageAggregator() {
+    }
+
+    /**
+     * Produces a concise stock conclusion grouped by Player Inventory, Modded Storage (AE2/adapters > chests),
+     * and Nearby Chests, with a strict upper limit (default 30, hard max 60).
+     */
+    public static String summarizeStock(StorageSnapshot snap, String filter, int requestedLimit) {
+        int limit = requestedLimit <= 0 ? DEFAULT_STOCK_SUMMARY_LIMIT : Math.min(MAX_STOCK_SUMMARY_LIMIT, requestedLimit);
+        if (snap == null || snap.totals().isEmpty()) {
+            return "Stock Summary: No items found in Player Inventory, Modded Storage, or Nearby Chests.";
+        }
+        String normFilter = filter == null ? "" : filter.trim().toLowerCase(java.util.Locale.ROOT);
+
+        List<Map.Entry<String, Long>> matched = new ArrayList<Map.Entry<String, Long>>();
+        long totalUnits = 0L;
+        for (Map.Entry<String, Long> e : snap.totals().entrySet()) {
+            if (e.getKey() == null || e.getValue() == null || e.getValue().longValue() <= 0L) continue;
+            if (!normFilter.isEmpty() && !e.getKey().toLowerCase(java.util.Locale.ROOT).contains(normFilter)) {
+                continue;
+            }
+            matched.add(e);
+            totalUnits += e.getValue().longValue();
+        }
+        if (matched.isEmpty()) {
+            return "Stock Summary: No items matching '" + normFilter + "'. Sources: " + snap.activeSources();
+        }
+
+        Collections.sort(matched, new java.util.Comparator<Map.Entry<String, Long>>() {
+            @Override
+            public int compare(Map.Entry<String, Long> a, Map.Entry<String, Long> b) {
+                int cmp = Long.compare(b.getValue().longValue(), a.getValue().longValue());
+                return cmp != 0 ? cmp : a.getKey().compareToIgnoreCase(b.getKey());
+            }
+        });
+
+        // Bucket source totals in strict priority order: Player Inventory -> Modded Storage -> Nearby Chests
+        Map<String, Long> sourceTotals = new LinkedHashMap<String, Long>();
+        List<String> moddedSources = new ArrayList<String>();
+        for (String src : snap.activeSources()) {
+            if (!"Player Inventory".equals(src) && !"Nearby Containers".equals(src) && !moddedSources.contains(src)) {
+                moddedSources.add(src);
+            }
+        }
+        sourceTotals.put("Player Inventory", 0L);
+        for (String ms : moddedSources) sourceTotals.put(ms, 0L);
+        sourceTotals.put("Nearby Containers", 0L);
+
+        for (Map.Entry<String, Long> e : matched) {
+            Map<String, Long> perSrc = snap.byItemAndSource().get(e.getKey());
+            if (perSrc != null) {
+                for (Map.Entry<String, Long> se : perSrc.entrySet()) {
+                    Long prev = sourceTotals.get(se.getKey());
+                    sourceTotals.put(se.getKey(), (prev == null ? 0L : prev.longValue()) + se.getValue().longValue());
+                }
+            }
+        }
+
+        StringBuilder sb = new StringBuilder();
+        sb.append("Stock Summary (").append(matched.size()).append(" unique items, ").append(totalUnits).append(" total");
+        if (!normFilter.isEmpty()) sb.append(", filter='").append(normFilter).append("'");
+        sb.append(", showing up to ").append(limit).append("):\n");
+
+        sb.append("Sources: ");
+        boolean firstSrc = true;
+        for (Map.Entry<String, Long> se : sourceTotals.entrySet()) {
+            if (se.getValue() == null || se.getValue().longValue() <= 0L) continue;
+            if (!firstSrc) sb.append(" | ");
+            String label = "Nearby Containers".equals(se.getKey()) ? "Nearby Chests" : se.getKey();
+            sb.append(label).append(": ").append(se.getValue());
+            firstSrc = false;
+        }
+        if (firstSrc) sb.append("none");
+        sb.append("\n");
+
+        int shown = Math.min(limit, matched.size());
+        for (int i = 0; i < shown; i++) {
+            Map.Entry<String, Long> e = matched.get(i);
+            sb.append(" - ").append(e.getKey()).append(": ").append(e.getValue());
+            Map<String, Long> perSrc = snap.byItemAndSource().get(e.getKey());
+            if (perSrc != null && !perSrc.isEmpty()) {
+                sb.append(" [");
+                boolean first = true;
+                for (Map.Entry<String, Long> se : perSrc.entrySet()) {
+                    if (se.getValue() == null || se.getValue().longValue() <= 0L) continue;
+                    if (!first) sb.append(", ");
+                    String shortSrc = "Player Inventory".equals(se.getKey()) ? "Inv"
+                            : ("Nearby Containers".equals(se.getKey()) ? "Chests" : se.getKey());
+                    sb.append(shortSrc).append(":").append(se.getValue());
+                    first = false;
+                }
+                sb.append("]");
+            }
+            sb.append("\n");
+        }
+        if (matched.size() > shown) {
+            sb.append("... (+").append(matched.size() - shown).append(" more items omitted; cap=").append(limit).append("/").append(MAX_STOCK_SUMMARY_LIMIT).append(")");
+        }
+        return sb.toString().trim();
     }
 
     public static StorageSnapshot collect(EntityPlayer player, int scanRadius) {

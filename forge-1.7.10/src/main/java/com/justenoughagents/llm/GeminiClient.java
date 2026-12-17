@@ -10,7 +10,9 @@ import java.io.IOException;
 import java.net.URLEncoder;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 
 /**
@@ -120,6 +122,9 @@ public class GeminiClient implements LlmClient {
         if (depth != null) {
             JsonObject thinkingCfg = new JsonObject();
             thinkingCfg.addProperty("thinkingBudget", depth.getGeminiBudget());
+            if (depth != LlmModels.ThinkingDepth.OFF) {
+                thinkingCfg.addProperty("includeThoughts", true);
+            }
             genConfig.add("thinkingConfig", thinkingCfg);
         }
         root.add("generationConfig", genConfig);
@@ -138,6 +143,7 @@ public class GeminiClient implements LlmClient {
         JsonObject first = candidates.get(0).getAsJsonObject();
         String finishReason = first.has("finishReason") ? first.get("finishReason").getAsString() : "STOP";
         StringBuilder text = new StringBuilder();
+        StringBuilder thinking = new StringBuilder();
         List<LlmModels.ToolCall> toolCalls = new ArrayList<LlmModels.ToolCall>();
 
         if (first.has("content") && first.get("content").isJsonObject()) {
@@ -145,8 +151,15 @@ public class GeminiClient implements LlmClient {
             if (parts != null) {
                 for (int i = 0; i < parts.size(); i++) {
                     JsonObject part = parts.get(i).getAsJsonObject();
+                    boolean isThought = part.has("thought") && !part.get("thought").isJsonNull()
+                            && part.get("thought").getAsBoolean();
                     if (part.has("text") && !part.get("text").isJsonNull()) {
-                        text.append(part.get("text").getAsString());
+                        if (isThought) {
+                            if (thinking.length() > 0) thinking.append("\n");
+                            thinking.append(part.get("text").getAsString());
+                        } else {
+                            text.append(part.get("text").getAsString());
+                        }
                     }
                     if (part.has("functionCall") && part.get("functionCall").isJsonObject()) {
                         JsonObject fc = part.getAsJsonObject("functionCall");
@@ -164,7 +177,24 @@ public class GeminiClient implements LlmClient {
                 }
             }
         }
-        return new LlmModels.LlmResponse(text.toString(), toolCalls, finishReason, Collections.<String, Object>emptyMap());
+        Map<String, Object> metadata = Collections.<String, Object>emptyMap();
+        if (root.has("usageMetadata") && root.get("usageMetadata").isJsonObject()) {
+            JsonObject usage = root.getAsJsonObject("usageMetadata");
+            Map<String, Object> meta = new HashMap<String, Object>();
+            if (usage.has("promptTokenCount") && !usage.get("promptTokenCount").isJsonNull()) {
+                meta.put("promptTokenCount", usage.get("promptTokenCount").getAsInt());
+            }
+            if (usage.has("candidatesTokenCount") && !usage.get("candidatesTokenCount").isJsonNull()) {
+                meta.put("candidatesTokenCount", usage.get("candidatesTokenCount").getAsInt());
+            }
+            if (usage.has("totalTokenCount") && !usage.get("totalTokenCount").isJsonNull()) {
+                meta.put("totalTokenCount", usage.get("totalTokenCount").getAsInt());
+            }
+            if (!meta.isEmpty()) {
+                metadata = Collections.unmodifiableMap(meta);
+            }
+        }
+        return new LlmModels.LlmResponse(text.toString(), toolCalls, finishReason, metadata, thinking.toString());
     }
 
     @Override

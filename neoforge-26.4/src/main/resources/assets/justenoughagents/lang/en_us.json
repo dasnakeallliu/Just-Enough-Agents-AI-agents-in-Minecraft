@@ -26,6 +26,7 @@
   "jea.ui.sight_hud": "Sight HUD: %s",
   "jea.ui.chat_hint": "Message Just Enough Agents... (Enter to send)",
   "jea.ui.look_target": "Look Target: %s",
+  "jea.ui.show_thinking": "Thoughts: %s",
   "jea.ui.clear_hud": "Clear HUD",
   "jea.ui.send": "Send",
   "jea.ui.stock": "Stock: %s",

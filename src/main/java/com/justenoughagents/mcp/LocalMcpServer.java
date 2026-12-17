@@ -45,7 +45,7 @@ public final class LocalMcpServer {
             You are connected to a live Minecraft 1.20.1 Forge world via Just Enough Agents (JEA).
             HOW TO COMMUNICATE WITH THE PLAYER IN-GAME:
             1. Call `get_player_messages` with `{"wait_seconds": 20}` to receive messages typed by the player in the JEA Chat GUI or via `@bot <message>` in Minecraft chat.
-            2. Use the live Minecraft tools (`inspect_target`, `get_player_status`, `scan_nearby_entities`, `scan_nearby_blocks`, `inspect_recipes`, `inspect_ore_dictionary`, `inspect_worldgen`, `inspect_quests`, `read_modpack_guide`, `calculate_crafting_tree`, `create_graph`, `check_storage`, `search_modpack_scripts`, `propose_command`, `propose_mcfunction`, `propose_cc_lua`) to answer accurately or stage safe actions.
+            2. Use the live Minecraft tools (`inspect_target`, `get_player_status`, `scan_nearby_entities`, `scan_nearby_blocks`, `inspect_recipes`, `inspect_ore_dictionary`, `inspect_worldgen`, `inspect_quests`, `read_modpack_guide`, `calculate_crafting_tree`, `create_graph`, `stock_summary`, `search_modpack_scripts`, `propose_command`, `propose_mcfunction`, `propose_cc_lua`) to answer accurately or stage safe actions.
             3. ALWAYS send your answer back to the player using `reply_to_player(message="...")` so it appears directly in their Minecraft HUD and JEA Chat.
             4. If the player asked you to stay active as an in-game companion, loop back to `get_player_messages(wait_seconds=20)` after replying.
             5. Fair-Play Rule: In Survival/non-OP mode, world scan tools only return blocks, mobs, and players in direct line-of-sight (no X-Ray/ESP).
@@ -161,7 +161,7 @@ public final class LocalMcpServer {
                 You are now my live Minecraft 1.20.1 Forge companion connected via the `just-enough-agents` MCP server.
                 Please start listening for my in-game messages automatically:
                 1. Call `get_player_messages` with `{"wait_seconds": 20}` right now.
-                2. Whenever a message arrives, use the JEA Minecraft tools (`inspect_target`, `get_player_status`, `scan_nearby_entities`, `inspect_recipes`, `calculate_crafting_tree`, `check_storage`, `search_modpack_scripts`, `propose_command`, `propose_cc_lua`, etc.) to inspect my live world and help me.
+                2. Whenever a message arrives, use the JEA Minecraft tools (`inspect_target`, `get_player_status`, `scan_nearby_entities`, `inspect_recipes`, `calculate_crafting_tree`, `stock_summary`, `search_modpack_scripts`, `propose_command`, `propose_cc_lua`, etc.) to inspect my live world and help me.
                 3. Send every response back into Minecraft using `reply_to_player`.
                 4. After replying (or if no message arrived yet), keep calling `get_player_messages(wait_seconds=20)` so you stay live in-game until I tell you to stop.
                 """;

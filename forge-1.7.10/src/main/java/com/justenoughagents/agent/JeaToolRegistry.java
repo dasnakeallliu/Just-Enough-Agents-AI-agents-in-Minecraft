@@ -279,6 +279,28 @@ public final class JeaToolRegistry {
             }
         });
 
+        // 8b. stock_summary (Stock Conclude: Player Inventory, Modded Storage > Chests, strict cap default 30 / max 60)
+        tools.add(new AgentTool() {
+            @Override
+            public LlmModels.ToolDefinition definition() {
+                return new LlmModels.ToolDefinition("stock_summary",
+                        "Concludes and summarizes stock across Player Inventory, Modded Storage (AE2/storage > chests), and Nearby Chests with a strict item limit (default 30, max 60).",
+                        Arrays.asList(
+                                new LlmModels.ToolParameter("filter", "string", "Optional item ID/keyword filter", false),
+                                new LlmModels.ToolParameter("limit", "integer", "Max items to return (default 30, hard max 60)", false)
+                        ));
+            }
+            @Override
+            public String execute(JsonObject args) {
+                String filter = args.has("filter") && !args.get("filter").isJsonNull() ? args.get("filter").getAsString() : "";
+                int limit = args.has("limit") && !args.get("limit").isJsonNull()
+                        ? args.get("limit").getAsInt() : StorageAggregator.DEFAULT_STOCK_SUMMARY_LIMIT;
+                StorageAggregator.StorageSnapshot snap = StorageAggregator.collect(
+                        playerSupplier != null ? playerSupplier.get() : null, storageScanRadius);
+                return StorageAggregator.summarizeStock(snap, filter, limit);
+            }
+        });
+
         // 9. inspect_ore_dictionary
         tools.add(new AgentTool() {
             @Override
@@ -636,15 +658,15 @@ public final class JeaToolRegistry {
             }
         });
 
-        // 22. type_in_text_bar (NEI search bar / GuiChat prefill)
+        // 22. type_in_text_bar (NEI search bar / active GuiTextField / GuiChat prefill — never auto-sends)
         tools.add(new AgentTool() {
             @Override
             public LlmModels.ToolDefinition definition() {
                 return new LlmModels.ToolDefinition("type_in_text_bar",
-                        "Types text into NEI's search bar or prefills Minecraft 1.7.10 chat (never auto-sends).",
+                        "Types text into NEI's search bar, an active GuiTextField, or prefills Minecraft 1.7.10 GuiChat (never auto-sends).",
                         Arrays.asList(
                                 new LlmModels.ToolParameter("text", "string", "Text to type", true),
-                                new LlmModels.ToolParameter("target", "string", "'auto' (default), 'nei', or 'chat'", false),
+                                new LlmModels.ToolParameter("target", "string", "'auto' (default), 'nei', 'field', or 'chat'", false),
                                 new LlmModels.ToolParameter("append", "boolean", "Append instead of replace", false)
                         ));
             }
@@ -751,13 +773,17 @@ public final class JeaToolRegistry {
             });
         }
 
-        List<AgentTool> filtered = new ArrayList<AgentTool>();
+        Map<String, AgentTool> deduped = new LinkedHashMap<String, AgentTool>();
         for (AgentTool t : tools) {
-            if (!JeaConfig.isToolDisabled(t.definition().name())) {
-                filtered.add(t);
+            if (t == null || t.definition() == null || t.definition().name() == null) continue;
+            String name = t.definition().name().trim();
+            if (name.isEmpty() || JeaConfig.isToolDisabled(name)) continue;
+            String key = name.toLowerCase(Locale.ROOT);
+            if (!deduped.containsKey(key)) {
+                deduped.put(key, t);
             }
         }
-        return filtered;
+        return new ArrayList<AgentTool>(deduped.values());
     }
 
     private static String stageOrAutoExecute(

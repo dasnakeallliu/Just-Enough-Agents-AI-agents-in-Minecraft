@@ -131,6 +131,86 @@ public final class StorageAggregator {
         }
     }
 
+    public static final int DEFAULT_STOCK_SUMMARY_LIMIT = 30;
+    public static final int MAX_STOCK_SUMMARY_LIMIT = 60;
+
+    /**
+     * Produces a bounded, player-friendly summary of Player Inventory, Modded Storage
+     * (AE2/RS/Occultism/QIO prioritized over chests), and Nearby Chests (Lootr ignored).
+     * Enforces a strict upper limit (default 30, hard max 60).
+     */
+    public static String formatStockSummary(StorageSnapshot snap, String filter, int requestedLimit) {
+        int limit = requestedLimit <= 0
+                ? DEFAULT_STOCK_SUMMARY_LIMIT
+                : Math.min(MAX_STOCK_SUMMARY_LIMIT, requestedLimit);
+        String f = filter == null ? "" : filter.trim().toLowerCase(java.util.Locale.ROOT);
+
+        if (snap == null || snap.totals().isEmpty()) {
+            return "No items found in accessible storage (Player Inventory, Modded Storage, or Nearby Chests; Lootr chests are ignored).";
+        }
+
+        List<String> playerSources = new ArrayList<>();
+        List<String> moddedSources = new ArrayList<>();
+        List<String> chestSources = new ArrayList<>();
+        for (String src : snap.activeSources()) {
+            if ("Player Inventory".equalsIgnoreCase(src)) {
+                playerSources.add(src);
+            } else if ("Nearby Containers".equalsIgnoreCase(src)) {
+                chestSources.add(src);
+            } else {
+                moddedSources.add(src);
+            }
+        }
+
+        List<Map.Entry<String, Long>> matched = new ArrayList<>();
+        long totalUnits = 0L;
+        for (Map.Entry<String, Long> e : snap.totals().entrySet()) {
+            if (!f.isEmpty() && !e.getKey().toLowerCase(java.util.Locale.ROOT).contains(f)) {
+                continue;
+            }
+            matched.add(e);
+            totalUnits += e.getValue();
+        }
+        matched.sort((a, b) -> {
+            int cmp = Long.compare(b.getValue(), a.getValue());
+            return cmp != 0 ? cmp : a.getKey().compareToIgnoreCase(b.getKey());
+        });
+
+        StringBuilder sb = new StringBuilder();
+        sb.append("=== Stock Summary ===\n");
+        sb.append("Sources (Priority: Player Inventory > Modded Storage > Nearby Chests [Lootr ignored]):\n");
+        sb.append(" - Player Inventory: ").append(playerSources.isEmpty() ? "Empty" : "Active").append("\n");
+        sb.append(" - Modded Storage: ").append(moddedSources.isEmpty() ? "None detected" : String.join(", ", moddedSources)).append("\n");
+        sb.append(" - Nearby Chests (Lootr ignored): ").append(chestSources.isEmpty() ? "None nearby" : "Active").append("\n");
+
+        if (matched.isEmpty()) {
+            sb.append("No items matched filter '").append(f).append("'.");
+            return sb.toString();
+        }
+
+        int shown = Math.min(matched.size(), limit);
+        sb.append("Showing top ").append(shown).append(" of ").append(matched.size())
+                .append(" distinct item(s) (").append(totalUnits).append(" total units, cap=").append(limit).append("):\n");
+
+        for (int i = 0; i < shown; i++) {
+            Map.Entry<String, Long> e = matched.get(i);
+            sb.append(" - ").append(e.getKey()).append(": ").append(e.getValue());
+            Map<String, Long> sources = snap.byItemAndSource().get(e.getKey());
+            if (sources != null && !sources.isEmpty()) {
+                List<String> parts = new ArrayList<>();
+                sources.forEach((src, cnt) -> parts.add(src + "=" + cnt));
+                sb.append(" [").append(String.join(", ", parts)).append("]");
+            }
+            sb.append("\n");
+        }
+        if (matched.size() > shown) {
+            sb.append("... and ").append(matched.size() - shown)
+                    .append(" more item type(s) omitted (hard max ").append(MAX_STOCK_SUMMARY_LIMIT)
+                    .append("; pass a `filter` to inspect specific items).");
+        }
+        return sb.toString().trim();
+    }
+
     public static List<String> getInstalledStorageModNames() {
         List<String> names = new ArrayList<>();
         for (StorageProvider p : PROVIDERS) {

@@ -2,6 +2,7 @@ package com.justenoughagents.client.hud;
 
 import com.justenoughagents.agent.TargetInspector;
 import com.justenoughagents.client.compat.JadeCompat;
+import com.justenoughagents.client.gui.RichChatRenderer;
 import com.justenoughagents.config.JeaClientConfig;
 import com.justenoughagents.network.ClientSessionState;
 import net.minecraft.client.DeltaTracker;
@@ -9,7 +10,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
-import net.minecraft.util.FormattedCharSequence;
 import net.neoforged.neoforge.client.gui.GuiLayer;
 
 import java.util.List;
@@ -104,27 +104,29 @@ public final class SightHudOverlay implements GuiLayer {
             currentY += boxHeight + 4;
         }
 
-        // 2. Inline Quick-Ask Answer Card
+        // 2. Inline Quick-Ask Answer Card (with Markdown, Emoji & Inline Item Logos)
         if (hasHudResponse) {
-            int maxRespWidth = 220;
+            int maxRespWidth = 230;
             if (baseX + maxRespWidth > screenWidth - 6) {
                 baseX = Math.max(6, screenWidth - maxRespWidth - 6);
             }
-            List<FormattedCharSequence> wrapped = font.split(Component.literal(state.getHudResponseText()), maxRespWidth - 12);
+            int contentW = maxRespWidth - 12;
+            List<RichChatRenderer.RenderedLine> wrapped = RichChatRenderer.layout(font, state.getHudResponseText(), contentW, BODY_COLOR);
             int maxLines = Math.min(wrapped.size(), 10);
-            int respHeight = 18 + (maxLines * 10) + (wrapped.size() > maxLines ? 10 : 4);
+            int lineStep = 11;
+            int respHeight = 18 + (maxLines * lineStep) + (wrapped.size() > maxLines ? 11 : 4);
             if (currentY + respHeight > screenHeight - 6) {
                 currentY = Math.max(6, screenHeight - respHeight - 6);
             }
 
             drawCard(g, baseX, currentY, maxRespWidth, respHeight, state.isBusy() ? 0xFFF59E0B : 0xFF10B981);
             String header = (state.isBusy() ? "* " : "") + "JEA: " + state.getHudTitle();
-            g.text(font, font.plainSubstrByWidth(header, maxRespWidth - 12), baseX + 6, currentY + 5, TITLE_COLOR, true);
+            g.text(font, font.plainSubstrByWidth(header, contentW), baseX + 6, currentY + 5, TITLE_COLOR, true);
 
             int lineY = currentY + 17;
             for (int i = 0; i < maxLines; i++) {
-                g.text(font, wrapped.get(i), baseX + 6, lineY, BODY_COLOR, false);
-                lineY += 10;
+                RichChatRenderer.renderLine(g, font, wrapped.get(i), baseX + 6, lineY, contentW);
+                lineY += lineStep;
             }
             if (wrapped.size() > maxLines) {
                 g.text(font, Component.translatable("jea.hud.more").getString(), baseX + 6, lineY, HINT_COLOR, false);

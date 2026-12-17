@@ -131,6 +131,122 @@ public final class StorageAggregator {
         }
     }
 
+    public static final int DEFAULT_STOCK_SUMMARY_LIMIT = 30;
+    public static final int MAX_STOCK_SUMMARY_LIMIT = 60;
+
+    /**
+     * Produces a bounded stock summary categorized into:
+     * 1) Player Inventory, 2) Modded Storage (AE2/RS/Occultism/QIO/Addon > chests), 3) Nearby Chests (Lootr ignored).
+     * Strictly caps total listed item entries to [1..MAX_STOCK_SUMMARY_LIMIT] (default 30, hard max 60).
+     */
+    public static String summarizeStock(StorageSnapshot snap, String filter, int requestedLimit) {
+        int limit = Math.max(1, Math.min(MAX_STOCK_SUMMARY_LIMIT,
+                requestedLimit <= 0 ? DEFAULT_STOCK_SUMMARY_LIMIT : requestedLimit));
+        String f = filter == null ? "" : filter.trim().toLowerCase(java.util.Locale.ROOT);
+
+        if (snap == null || snap.totals().isEmpty()) {
+            return "=== Stock Summary ===\nActive sources: None\nNo accessible items found in Player Inventory, Modded Storage, or Nearby Chests.";
+        }
+
+        Map<String, Long> invItems = new HashMap<>();
+        Map<String, Long> moddedItems = new HashMap<>();
+        Map<String, Long> chestItems = new HashMap<>();
+        List<String> moddedSourceNames = new ArrayList<>();
+
+        for (String src : snap.activeSources()) {
+            if (!"Player Inventory".equalsIgnoreCase(src) && !"Nearby Containers".equalsIgnoreCase(src)) {
+                moddedSourceNames.add(src);
+            }
+        }
+
+        for (Map.Entry<String, Map<String, Long>> entry : snap.byItemAndSource().entrySet()) {
+            String itemId = entry.getKey();
+            if (!f.isEmpty() && !itemId.toLowerCase(java.util.Locale.ROOT).contains(f)) {
+                continue;
+            }
+            for (Map.Entry<String, Long> srcEntry : entry.getValue().entrySet()) {
+                long count = srcEntry.getValue() == null ? 0L : srcEntry.getValue();
+                if (count <= 0) continue;
+                String src = srcEntry.getKey();
+                if ("Player Inventory".equalsIgnoreCase(src)) {
+                    invItems.merge(itemId, count, Long::sum);
+                } else if ("Nearby Containers".equalsIgnoreCase(src)) {
+                    chestItems.merge(itemId, count, Long::sum);
+                } else {
+                    moddedItems.merge(itemId, count, Long::sum);
+                }
+            }
+        }
+
+        // Fallback if snapshot only populated totals without byItemAndSource
+        if (snap.byItemAndSource().isEmpty()) {
+            for (Map.Entry<String, Long> e : snap.totals().entrySet()) {
+                if (!f.isEmpty() && !e.getKey().toLowerCase(java.util.Locale.ROOT).contains(f)) continue;
+                if (e.getValue() != null && e.getValue() > 0) {
+                    invItems.merge(e.getKey(), e.getValue(), Long::sum);
+                }
+            }
+        }
+
+        StringBuilder sb = new StringBuilder();
+        sb.append("=== Stock Summary (limit=").append(limit);
+        if (!f.isEmpty()) sb.append(", filter='").append(f).append("'");
+        sb.append(") ===\n");
+        sb.append("Sources: ").append(snap.activeSources().isEmpty() ? "None" : String.join(", ", snap.activeSources())).append("\n");
+
+        int remaining = limit;
+        int totalMatchedEntries = invItems.size() + moddedItems.size() + chestItems.size();
+        if (totalMatchedEntries == 0) {
+            sb.append("No matching items found.");
+            return sb.toString();
+        }
+
+        // Allocate entries cleanly across non-empty buckets while respecting priority:
+        // Player Inventory -> Modded Storage -> Nearby Chests (Lootr ignored)
+        remaining = appendCategory(sb, "Player Inventory", invItems, remaining);
+        String moddedHeader = moddedSourceNames.isEmpty()
+                ? "Modded Storage"
+                : "Modded Storage (" + String.join(", ", moddedSourceNames) + ")";
+        remaining = appendCategory(sb, moddedHeader, moddedItems, remaining);
+        remaining = appendCategory(sb, "Nearby Chests (Lootr ignored)", chestItems, remaining);
+
+        int shown = limit - remaining;
+        if (totalMatchedEntries > shown) {
+            sb.append("... (").append(totalMatchedEntries - shown)
+                    .append(" more item entries omitted; capped at ").append(limit)
+                    .append("/").append(MAX_STOCK_SUMMARY_LIMIT).append(" — use `filter` or `check_storage` to narrow down)");
+        }
+        return sb.toString().trim();
+    }
+
+    private static int appendCategory(StringBuilder sb, String title, Map<String, Long> items, int remaining) {
+        if (items.isEmpty()) {
+            return remaining;
+        }
+        long totalCount = 0L;
+        for (long v : items.values()) totalCount += v;
+        sb.append("\n[").append(title).append(": ").append(items.size())
+                .append(" unique, ").append(totalCount).append(" total]\n");
+        if (remaining <= 0) {
+            sb.append(" - (omitted due to entry cap)\n");
+            return 0;
+        }
+        List<Map.Entry<String, Long>> sorted = new ArrayList<>(items.entrySet());
+        sorted.sort((a, b) -> {
+            int cmp = Long.compare(b.getValue(), a.getValue());
+            return cmp != 0 ? cmp : a.getKey().compareToIgnoreCase(b.getKey());
+        });
+        int toShow = Math.min(remaining, sorted.size());
+        for (int i = 0; i < toShow; i++) {
+            Map.Entry<String, Long> e = sorted.get(i);
+            sb.append(" - ").append(e.getKey()).append(": ").append(e.getValue()).append("\n");
+        }
+        if (sorted.size() > toShow) {
+            sb.append(" - ... (+").append(sorted.size() - toShow).append(" more in ").append(title).append(")\n");
+        }
+        return remaining - toShow;
+    }
+
     public static List<String> getInstalledStorageModNames() {
         List<String> names = new ArrayList<>();
         for (StorageProvider p : PROVIDERS) {
