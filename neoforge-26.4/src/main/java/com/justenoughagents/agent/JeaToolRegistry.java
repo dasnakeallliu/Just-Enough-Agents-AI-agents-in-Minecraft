@@ -914,7 +914,43 @@ public final class JeaToolRegistry {
             }
         });
 
-        // 27+. Third-party Addon Tools registered via JeaApi / JeaRegisterEvent
+        // 27. Read Other Chats — cross-chat context storage inspection
+        tools.add(new AgentTool() {
+            @Override
+            public LlmModels.ToolDefinition definition() {
+                return new LlmModels.ToolDefinition(
+                        "read_other_chats",
+                        "Lists saved chat sessions or reads another saved chat's dedicated context storage (bounded to latest 20 messages / 4000 chars).",
+                        List.of(
+                                new LlmModels.ToolParameter("action", "string", "'list' to list all saved chats (default when chat_id and query are blank), or 'read' to read a specific chat", false),
+                                new LlmModels.ToolParameter("chat_id", "string", "Exact chat session ID to read (from 'list' output)", false),
+                                new LlmModels.ToolParameter("query", "string", "Title or message keyword to find and read a matching saved chat", false)
+                        )
+                );
+            }
+
+            @Override
+            public String execute(JsonObject args) {
+                String action = (args != null && args.has("action") && !args.get("action").isJsonNull())
+                        ? args.get("action").getAsString().trim().toLowerCase(Locale.ROOT)
+                        : "";
+                String chatId = (args != null && args.has("chat_id") && !args.get("chat_id").isJsonNull())
+                        ? args.get("chat_id").getAsString().trim()
+                        : "";
+                String query = (args != null && args.has("query") && !args.get("query").isJsonNull())
+                        ? args.get("query").getAsString().trim()
+                        : "";
+
+                com.justenoughagents.network.ClientSessionState state =
+                        com.justenoughagents.network.ClientSessionState.getInstance();
+                if ("list".equals(action) || (action.isEmpty() && chatId.isEmpty() && query.isEmpty())) {
+                    return state.listSavedChatsForTool();
+                }
+                return state.readOtherChatForTool(chatId, query);
+            }
+        });
+
+        // 28+. Third-party Addon Tools registered via JeaApi / JeaRegisterEvent
         for (com.justenoughagents.api.JeaAddonTool addonTool : com.justenoughagents.api.JeaApi.getRegisteredTools()) {
             List<LlmModels.ToolParameter> mappedParams = new ArrayList<>();
             if (addonTool.parameters() != null) {

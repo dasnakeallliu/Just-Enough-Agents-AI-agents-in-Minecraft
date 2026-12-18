@@ -11,6 +11,7 @@ import com.justenoughagents.crafting.CraftingTreeSolver;
 import com.justenoughagents.crafting.Minecraft112RecipeSource;
 import com.justenoughagents.graph.GraphModel;
 import com.justenoughagents.llm.LlmModels;
+import com.justenoughagents.network.ClientSessionState;
 import com.justenoughagents.network.JeaNetwork;
 import com.justenoughagents.safety.ActionExecutionMode;
 import com.justenoughagents.safety.ActionExecutor;
@@ -743,6 +744,34 @@ public final class JeaToolRegistry {
                 return stageOrAutoExecute(PendingActionManager.ActionType.EXPORT_CC_LUA, "ComputerCraft Lua",
                         desc, cid + ":" + fn, code, ScriptSafetyClassifier.classifyComputerCraftLua(code),
                         playerSupplier != null ? playerSupplier.get() : null);
+            }
+        });
+
+        // 17b. Read other saved chats from dedicated per-chat context storage
+        tools.add(new AgentTool() {
+            @Override
+            public LlmModels.ToolDefinition definition() {
+                return new LlmModels.ToolDefinition("read_other_chats",
+                        "Lists saved chat sessions or reads bounded context (max 20 recent messages / 4000 chars) from another chat's dedicated context file.",
+                        Arrays.asList(
+                                new LlmModels.ToolParameter("action", "string", "'list' (default when chat_id and query are blank) or 'read'", false),
+                                new LlmModels.ToolParameter("chat_id", "string", "Exact chat session ID to read", false),
+                                new LlmModels.ToolParameter("query", "string", "Keyword to match another chat's title or messages", false),
+                                new LlmModels.ToolParameter("max_messages", "integer", "Max recent messages to return (default 20, hard max 20)", false)
+                        ));
+            }
+            @Override
+            public String execute(JsonObject args) {
+                String action = args != null && args.has("action") ? args.get("action").getAsString().trim().toLowerCase(Locale.ROOT) : "";
+                String chatId = args != null && args.has("chat_id") ? args.get("chat_id").getAsString().trim() : "";
+                String query = args != null && args.has("query") ? args.get("query").getAsString().trim() : "";
+                int maxMsgs = args != null && args.has("max_messages") ? args.get("max_messages").getAsInt() : ClientSessionState.MAX_CROSS_CHAT_MESSAGES;
+                Path gameDir = JeaApiKeyStore.resolveGameDir();
+                String activeId = ClientSessionState.getInstance().getActiveSessionId();
+                if ("list".equals(action) || (action.isEmpty() && chatId.isEmpty() && query.isEmpty())) {
+                    return ClientSessionState.listSavedChatsSummary(gameDir, activeId);
+                }
+                return ClientSessionState.readOtherChatContext(gameDir, activeId, chatId, query, maxMsgs);
             }
         });
 

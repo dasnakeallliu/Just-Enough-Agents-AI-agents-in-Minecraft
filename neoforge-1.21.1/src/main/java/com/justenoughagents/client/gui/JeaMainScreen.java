@@ -77,6 +77,11 @@ public class JeaMainScreen extends Screen {
     private String unsentChatDraft = "";
     private boolean attachLookTarget = true;
 
+    // Sidebar inline chat rename state
+    private String renamingSessionId = null;
+    private EditBox renameInput = null;
+    private String renameDraft = "";
+
     // Tab 1 (Crafting Tree) widgets
     private EditBox craftItemInput;
     private EditBox craftCountInput;
@@ -151,6 +156,9 @@ public class JeaMainScreen extends Screen {
         if (this.chatInput != null) {
             this.unsentChatDraft = this.chatInput.getValue();
         }
+        if (this.renameInput != null && this.renamingSessionId != null) {
+            this.renameDraft = this.renameInput.getValue();
+        }
         if (this.craftItemInput != null) {
             this.unsentCraftItemDraft = this.craftItemInput.getValue();
         }
@@ -159,6 +167,7 @@ public class JeaMainScreen extends Screen {
         }
 
         this.clearWidgets();
+        this.renameInput = null;
         this.scrollOffset = 0;
         this.modelDropdownOpen = false;
 
@@ -171,6 +180,8 @@ public class JeaMainScreen extends Screen {
 
         // "+ New Chat" primary button
         this.addRenderableWidget(ModernButton.of(sbX, top + 30, sbW, 20, tr("jea.ui.new_chat"), ModernButton.Style.PRIMARY, () -> {
+            this.renamingSessionId = null;
+            this.renameDraft = "";
             ClientSessionState.getInstance().createNewSession();
             this.activeTab = 0;
             this.sidebarScrollOffset = 0;
@@ -182,6 +193,10 @@ public class JeaMainScreen extends Screen {
         boolean hasActiveTask = com.justenoughagents.agent.TaskTracker.getInstance().getActiveTask() != null;
         List<ClientSessionState.ChatSession> sessions = ClientSessionState.getInstance().getSessions();
         String activeSessionId = ClientSessionState.getInstance().getActiveSessionId();
+        if (this.renamingSessionId != null && (this.activeTab != 0 || !this.renamingSessionId.equals(activeSessionId))) {
+            this.renamingSessionId = null;
+            this.renameDraft = "";
+        }
         int chatsTop = top + 66;
         int chatsBottom = top + boxH - (hasActiveTask ? 92 : 70);
         int rowStep = 21;
@@ -193,17 +208,41 @@ public class JeaMainScreen extends Screen {
             ClientSessionState.ChatSession sess = sessions.get(sidebarScrollOffset + i);
             boolean isCurrent = sess.id.equals(activeSessionId) && activeTab == 0;
             int ry = chatsTop + i * rowStep;
-            int itemW = isCurrent && sessions.size() > 1 ? sbW - 18 : sbW;
+
+            if (isCurrent && sess.id.equals(this.renamingSessionId)) {
+                int okW = 24;
+                int editW = Math.max(40, sbW - okW - 2);
+                this.renameInput = new EditBox(this.font, sbX, ry + 1, editW, 17, Component.literal("Rename chat"));
+                this.renameInput.setMaxLength(40);
+                this.renameInput.setValue(this.renameDraft != null ? this.renameDraft : (sess.title == null ? "" : sess.title));
+                this.renameInput.moveCursorToEnd(false);
+                this.renameInput.setResponder(val -> this.renameDraft = val == null ? "" : val);
+                this.addRenderableWidget(this.renameInput);
+                this.addRenderableWidget(ModernButton.of(sbX + sbW - okW, ry, okW, 19, "OK", ModernButton.Style.PRIMARY, this::commitRename));
+                continue;
+            }
+
+            boolean showDelete = isCurrent && sessions.size() > 1;
+            int itemW = isCurrent ? (showDelete ? sbW - 36 : sbW - 18) : sbW;
 
             this.addRenderableWidget(ModernButton.nav(sbX, ry, itemW, 19, sess.title, isCurrent, () -> {
+                this.renamingSessionId = null;
+                this.renameDraft = "";
                 ClientSessionState.getInstance().selectSession(sess.id);
                 this.activeTab = 0;
                 this.scrollOffset = 0;
                 rebuildLayout();
             }));
 
-            if (isCurrent && sessions.size() > 1) {
+            if (isCurrent) {
+                int renameX = showDelete ? (sbX + sbW - 34) : (sbX + sbW - 16);
+                this.addRenderableWidget(ModernButton.of(renameX, ry, 16, 19, "R", ModernButton.Style.NAV_INACTIVE, () -> startRename(sess)));
+            }
+
+            if (showDelete) {
                 this.addRenderableWidget(ModernButton.of(sbX + sbW - 16, ry, 16, 19, "x", ModernButton.Style.NAV_INACTIVE, () -> {
+                    this.renamingSessionId = null;
+                    this.renameDraft = "";
                     ClientSessionState.getInstance().deleteSession(sess.id);
                     rebuildLayout();
                 }));
@@ -346,9 +385,16 @@ public class JeaMainScreen extends Screen {
             case 5 -> initGraphTab(contentTop, contentBottom);
             case 6 -> initTutorialTab(contentTop, contentBottom);
         }
+
+        if (this.renameInput != null) {
+            this.setFocused(this.renameInput);
+            this.renameInput.setFocused(true);
+        }
     }
 
     private void switchTab(int tab) {
+        this.renamingSessionId = null;
+        this.renameDraft = "";
         this.activeTab = tab;
         rebuildLayout();
     }
@@ -361,6 +407,17 @@ public class JeaMainScreen extends Screen {
 
         List<PendingActionManager.PendingAction> pendingList = PendingActionManager.getInstance().listAll();
         this.lastKnownPendingCount = pendingList.size();
+
+        // Compact Clear Chat Content button in the top-right corner of the chat area
+        String clearChatLabel = "Clear";
+        int clearChatW = Math.max(40, this.font.width(clearChatLabel) + 12);
+        this.addRenderableWidget(ModernButton.of(padX + innerW - clearChatW - 6, contentTop, clearChatW, 16,
+                clearChatLabel, ModernButton.Style.CHIP, () -> {
+                    ClientSessionState.getInstance().clearActiveSessionContent();
+                    this.scrollOffset = 0;
+                    setStatus("Chat cleared.", 0xFFF59E0B);
+                    rebuildLayout();
+                }));
 
         // Inline 1-click Pending Action Approval Bar right above the composer
         if (!pendingList.isEmpty()) {
@@ -416,7 +473,9 @@ public class JeaMainScreen extends Screen {
         }
         this.chatInput.setResponder(val -> this.unsentChatDraft = val == null ? "" : val);
         this.addRenderableWidget(this.chatInput);
-        this.setInitialFocus(this.chatInput);
+        if (this.renameInput == null) {
+            this.setInitialFocus(this.chatInput);
+        }
 
         int barY = composerY + 26;
         String sendLabel = tr("jea.ui.send");
@@ -1172,6 +1231,33 @@ public class JeaMainScreen extends Screen {
         return val != null && val.contains("••••");
     }
 
+    private void startRename(ClientSessionState.ChatSession sess) {
+        if (sess == null) return;
+        this.renamingSessionId = sess.id;
+        this.renameDraft = sess.title == null ? "" : sess.title;
+        rebuildLayout();
+    }
+
+    private void commitRename() {
+        if (this.renamingSessionId == null) return;
+        String id = this.renamingSessionId;
+        String newTitle = this.renameInput != null ? this.renameInput.getValue() : this.renameDraft;
+        this.renamingSessionId = null;
+        this.renameDraft = "";
+        this.renameInput = null;
+        if (ClientSessionState.getInstance().renameSession(id, newTitle)) {
+            setStatus("Renamed chat.", 0xFF34D399);
+        }
+        rebuildLayout();
+    }
+
+    private void cancelRename() {
+        this.renamingSessionId = null;
+        this.renameDraft = "";
+        this.renameInput = null;
+        rebuildLayout();
+    }
+
     private void sendChatPrompt() {
         if (chatInput == null) return;
         String text = chatInput.getValue().trim();
@@ -1297,11 +1383,19 @@ public class JeaMainScreen extends Screen {
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (keyCode == GLFW.GLFW_KEY_ESCAPE && this.renamingSessionId != null) {
+            cancelRename();
+            return true;
+        }
         if (keyCode == GLFW.GLFW_KEY_ESCAPE && modelDropdownOpen) {
             modelDropdownOpen = false;
             return true;
         }
         if (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER) {
+            if (this.renamingSessionId != null && this.renameInput != null && this.renameInput.isFocused()) {
+                commitRename();
+                return true;
+            }
             if (activeTab == 0 && chatInput != null && chatInput.isFocused()) {
                 sendChatPrompt();
                 return true;

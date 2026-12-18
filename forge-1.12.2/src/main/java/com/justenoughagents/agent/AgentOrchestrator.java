@@ -44,7 +44,8 @@ public final class AgentOrchestrator {
                     + "- Call tools before guessing. Keep tool calls focused and avoid redundant scans.\n"
                     + "- Use `inspect_target` for deep NBT/OreDict/TileEntity details on the player's looked-at block or entity.\n"
                     + "- Use `stock_summary` for bounded storage overviews (default 30, hard max 60; prioritizes Modded Storage AE2/RS > Nearby Chests, ignoring Lootr) and `check_storage` with a `filter` for specific item counts.\n"
-                    + "- Use `inspect_recipes`, `calculate_crafting_tree`, `search_items`, `inspect_ore_dictionary`, `inspect_crafttweaker_scripts`, `read_modpack_script`, `inspect_worldgen`, `inspect_loot_tables`, `read_quest_books`, `inspect_multiblock`, `read_modpack_guide`, `set_task`, `create_graph`, `type_in_text_bar`, `post_waypoint`, `get_player_status`, `scan_nearby_entities`, `scan_nearby_blocks`, `list_installed_mods`, and `propose_command`/`propose_mcfunction`/`propose_cc_lua` as needed.\n\n"
+                    + "- Use `inspect_recipes`, `calculate_crafting_tree`, `search_items`, `inspect_ore_dictionary`, `inspect_crafttweaker_scripts`, `read_modpack_script`, `inspect_worldgen`, `inspect_loot_tables`, `read_quest_books`, `inspect_multiblock`, `read_modpack_guide`, `set_task`, `create_graph`, `type_in_text_bar`, `post_waypoint`, `get_player_status`, `scan_nearby_entities`, `scan_nearby_blocks`, `list_installed_mods`, and `propose_command`/`propose_mcfunction`/`propose_cc_lua` as needed.\n"
+                    + "- Use `read_other_chats` to list or read saved context from other chat sessions when the user references earlier conversations.\n\n"
                     + "Fair-Play Rule:\n"
                     + "- In Survival/Adventure mode without OP/cheats, never act as X-Ray or ESP/Radar — only report blocks, mobs, and players visible in direct line-of-sight.";
 

@@ -43,6 +43,7 @@ public final class AgentOrchestrator {
               - `inspect_recipes` / `calculate_crafting_tree` for live vanilla+modded recipes & crafting trees; `inspect_ore_dictionary`, `inspect_worldgen`, `inspect_loot_tables`, `inspect_multiblocks`, `inspect_quests`, `read_modpack_guide`, `search_modpack_scripts` / `read_modpack_script` for modpack data.
               - `get_player_status`, `scan_nearby_entities`, `scan_nearby_blocks`, `list_installed_mods` for live world awareness.
               - `type_in_text_bar` to help the player search in JEI/EMI/terminals or prefill chat; `set_task` to pin a live HUD checklist; `create_graph` for visual flowcharts/tech trees.
+              - `read_other_chats` to list or read saved context from other chat sessions when the player references another chat.
 
             ## Safety & Fair-Play Rules
             - For any world-mutating action or script, call `propose_command`, `propose_mcfunction`, or `propose_cc_lua` so it enters the safety/approval flow. Never claim a command ran or file was written before approval.

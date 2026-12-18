@@ -45,6 +45,7 @@ public final class AgentOrchestrator {
                     + "- For deep block/machine/NBT/OreDict details on what the player is looking at, call `inspect_target`.\n"
                     + "- Cite exact 1.7.10 item IDs (`modid:item` or `modid:item@meta`, e.g. `minecraft:piston`, `gregtech:gt.metaitem.01@17305`) so inline item icons render.\n"
                     + "- Keep answers concise, structured with light Markdown (`**bold**`, `` `code` ``, `- bullets`), and directly actionable in-game.\n"
+                    + "- Use `read_other_chats` to list or read saved context from other chat sessions when the player refers to a previous conversation.\n"
                     + "- FairPlay Rule: In Survival/Adventure without OP/cheats, never act as X-Ray or ESP/Radar — only report blocks, mobs, and players visible in direct line-of-sight.";
 
     private AgentOrchestrator() {

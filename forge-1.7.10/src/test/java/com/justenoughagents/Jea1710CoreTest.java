@@ -1,5 +1,6 @@
 package com.justenoughagents;
 
+import com.google.gson.JsonObject;
 import com.justenoughagents.agent.AgentOrchestrator;
 import com.justenoughagents.agent.AgentTool;
 import com.justenoughagents.agent.JeaToolRegistry;
@@ -346,6 +347,8 @@ public class Jea1710CoreTest {
         }
         assertTrue("stock_summary must be registered", seen.contains("stock_summary"));
         assertTrue("type_in_text_bar must be registered", seen.contains("type_in_text_bar"));
+        assertTrue("read_other_chats must be registered", seen.contains("read_other_chats"));
+        assertTrue("System prompt must mention read_other_chats", AgentOrchestrator.DEFAULT_SYSTEM_PROMPT.contains("read_other_chats"));
     }
 
     @Test
@@ -520,5 +523,188 @@ public class Jea1710CoreTest {
         assertTrue(llmRes.messages().get(0).content().startsWith(ContextTokenTracker.HANDOVER_HEADER));
         assertTrue(llmRes.messages().get(0).content().contains("Cupronickel coils"));
         assertEquals(history.get(7).content(), llmRes.messages().get(4).content());
+    }
+
+    @Test
+    public void testClearActiveSessionContentAndDedicatedPerChatPersistence() throws Exception {
+        Path gameDir = tempFolder.newFolder("mc1710_chats").toPath();
+        JeaApiKeyStore.setGameDir(gameDir.toFile());
+        ClientSessionState state = ClientSessionState.getInstance();
+        state.reloadFromDisk();
+
+        // Populate Chat A
+        String chatAId = state.getActiveSessionId();
+        state.getActiveSession().title = "EBF Setup";
+        state.addMessageToActiveSession(LlmModels.ChatMessage.user("How many Cupronickel coils for EBF?"));
+        state.addMessageToActiveSession(LlmModels.ChatMessage.assistant("You need 16 Cupronickel Coils."));
+        Path chatAFile = ClientSessionState.resolveSafeChatFile(gameDir, chatAId);
+        assertTrue("Chat A dedicated JSON file must exist", Files.isRegularFile(chatAFile));
+
+        // Create Chat B, populate it, set reported tokens, then clear Chat B
+        state.createNewSession();
+        String chatBId = state.getActiveSessionId();
+        assertFalse("New chat must have distinct ID", chatAId.equals(chatBId));
+        state.getActiveSession().title = "Ore Processing";
+        state.addMessageToActiveSession(LlmModels.ChatMessage.user("Best LV macerator setup?"));
+        state.addMessageToActiveSession(LlmModels.ChatMessage.assistant("Pair LV Macerator with Ore Washer."));
+        state.getActiveSession().lastReportedPromptTokens = 4200;
+        state.getActiveSession().lastReportedHistorySize = 2;
+
+        Path chatBFile = ClientSessionState.resolveSafeChatFile(gameDir, chatBId);
+        assertTrue("Chat B dedicated JSON file must exist", Files.isRegularFile(chatBFile));
+
+        // Clear active session (Chat B)
+        state.clearActiveSessionContent();
+        assertEquals("Active session must stay alive with same ID", chatBId, state.getActiveSessionId());
+        assertTrue("Active chat messages must be cleared", state.getChatHistory().isEmpty());
+        assertEquals("Reported prompt tokens must reset to 0", 0, state.getActiveSession().lastReportedPromptTokens);
+        assertEquals("Reported history size must reset to 0", 0, state.getActiveSession().lastReportedHistorySize);
+        assertTrue("Cleared chat JSON file must still exist on disk", Files.isRegularFile(chatBFile));
+        ClientSessionState.ChatSession reloadedB = ClientSessionState.loadSessionFromFile(chatBFile);
+        assertNotNull(reloadedB);
+        assertTrue("Persisted cleared chat JSON must have 0 messages", reloadedB.messages.isEmpty());
+
+        // Reload all sessions from disk and confirm Chat A is untouched
+        state.reloadFromDisk();
+        state.selectSession(chatAId);
+        assertEquals("Chat A must retain its 2 messages", 2, state.getChatHistory().size());
+        assertTrue(state.getChatHistory().get(1).content().contains("16 Cupronickel Coils"));
+
+        // Delete Chat B and verify its dedicated JSON file is deleted
+        state.deleteSession(chatBId);
+        assertFalse("Deleted chat file must be removed from disk", Files.exists(chatBFile));
+        assertTrue("Remaining chat A file must still exist", Files.isRegularFile(chatAFile));
+    }
+
+    @Test
+    public void testReadOtherChatsToolAndPathTraversalRejection() throws Exception {
+        Path gameDir = tempFolder.newFolder("mc1710_cross_chat").toPath();
+        JeaApiKeyStore.setGameDir(gameDir.toFile());
+        ClientSessionState state = ClientSessionState.getInstance();
+        state.reloadFromDisk();
+
+        // Chat 1 with 25 messages to also verify max 20 messages / 4000 chars bounding
+        String chat1Id = state.getActiveSessionId();
+        state.getActiveSession().title = "Steam Turbine Plan";
+        for (int i = 1; i <= 25; i++) {
+            state.addMessageToActiveSession(LlmModels.ChatMessage.user(
+                    "Turn " + i + ": Planning bronze boiler and steam turbine pipe layout #" + i));
+        }
+
+        // Switch to Chat 2 as active chat
+        state.createNewSession();
+        String chat2Id = state.getActiveSessionId();
+        state.getActiveSession().title = "Current Base";
+        state.addMessageToActiveSession(LlmModels.ChatMessage.user("What did we plan earlier?"));
+
+        // Find read_other_chats tool from JeaToolRegistry
+        AgentTool readOtherTool = null;
+        for (AgentTool t : JeaToolRegistry.buildDefaultTools(null, null, 16, 25)) {
+            if ("read_other_chats".equals(t.definition().name())) {
+                readOtherTool = t;
+                break;
+            }
+        }
+        assertNotNull("read_other_chats tool must be registered", readOtherTool);
+
+        // 1. Default action='list' when chat_id & query are blank
+        String listOut = readOtherTool.execute(new JsonObject());
+        assertTrue("List must include Chat 1 ID", listOut.contains(chat1Id));
+        assertTrue("List must include Chat 1 title", listOut.contains("Steam Turbine Plan"));
+        assertTrue("List must include Chat 2 ID", listOut.contains(chat2Id));
+        assertTrue("List must mark active chat", listOut.contains("[ACTIVE]"));
+
+        // 2. Read Chat 1 by chat_id (bounded to max 20 recent messages / 4000 chars)
+        JsonObject readByIdArgs = new JsonObject();
+        readByIdArgs.addProperty("action", "read");
+        readByIdArgs.addProperty("chat_id", chat1Id);
+        String readOut = readOtherTool.execute(readByIdArgs);
+        assertTrue("Must contain recent Turn 25", readOut.contains("Turn 25"));
+        assertTrue("Must contain Turn 6 (20th from end)", readOut.contains("Turn 6"));
+        assertFalse("Must omit Turn 1 due to 20-message bound", readOut.contains("Turn 1:"));
+        assertTrue("Must be bounded to <= 4000 chars", readOut.length() <= ClientSessionState.MAX_OTHER_CHAT_CHARS);
+
+        // 3. Read by query
+        JsonObject queryArgs = new JsonObject();
+        queryArgs.addProperty("query", "Steam Turbine");
+        String queryOut = readOtherTool.execute(queryArgs);
+        assertTrue("Query must resolve Chat 1", queryOut.contains(chat1Id) && queryOut.contains("Turn 25"));
+
+        // 4. Path-traversal rejection (direct & via tool)
+        Files.write(gameDir.resolve("secret.json"), "{\"secret\":\"DO_NOT_LEAK\"}".getBytes(StandardCharsets.UTF_8));
+        String[] badIds = new String[] { "../secret", "..\\..\\secret", "sub/chat", "a..b", "" };
+        for (String bad : badIds) {
+            boolean threw = false;
+            try {
+                ClientSessionState.resolveSafeChatFile(gameDir, bad);
+            } catch (IllegalArgumentException expected) {
+                threw = true;
+            }
+            assertTrue("Path traversal / invalid sessionId must be rejected: " + bad, threw);
+        }
+
+        JsonObject evilArgs = new JsonObject();
+        evilArgs.addProperty("action", "read");
+        evilArgs.addProperty("chat_id", "../secret");
+        String evilOut = readOtherTool.execute(evilArgs);
+        assertTrue("Tool must reject traversal chat_id", evilOut.toLowerCase().contains("error") || evilOut.toLowerCase().contains("invalid"));
+        assertFalse("Tool must never leak parent file content", evilOut.contains("DO_NOT_LEAK"));
+    }
+
+    @Test
+    public void testRenameSessionPersistsAndShowsInReadOtherChats() throws Exception {
+        Path gameDir = tempFolder.newFolder("mc1710_rename_chat").toPath();
+        JeaApiKeyStore.setGameDir(gameDir.toFile());
+        ClientSessionState state = ClientSessionState.getInstance();
+        state.reloadFromDisk();
+
+        String chat1Id = state.getActiveSessionId();
+        state.addMessageToActiveSession(LlmModels.ChatMessage.user("Plan HV Cleanroom layout"));
+        String originalTitle = state.getActiveSession().title;
+
+        // Blank / whitespace-only titles must be ignored
+        assertFalse("Blank title must be ignored", state.renameSession(chat1Id, "   \r\n\t  "));
+        assertEquals("Title must stay unchanged after blank rename", originalTitle, state.getActiveSession().title);
+
+        // Trim + collapse newlines + persist immediately
+        assertTrue(state.renameSession(chat1Id, "  GT5\nSteam\r\nSetup  "));
+        assertEquals("GT5 Steam Setup", state.getActiveSession().title);
+        Path chat1File = ClientSessionState.resolveSafeChatFile(gameDir, chat1Id);
+        assertTrue("Renamed chat JSON file must exist", Files.isRegularFile(chat1File));
+        ClientSessionState.ChatSession persisted = ClientSessionState.loadSessionFromFile(chat1File);
+        assertNotNull(persisted);
+        assertEquals("GT5 Steam Setup", persisted.title);
+
+        // Clamp to 40 chars
+        assertTrue(state.renameSession(chat1Id, "0123456789012345678901234567890123456789EXTRA_CHARS"));
+        assertEquals(40, state.getActiveSession().title.length());
+        assertEquals("0123456789012345678901234567890123456789", state.getActiveSession().title);
+
+        // Rename to a distinct title and verify it persists and shows up in read_other_chats
+        assertTrue(state.renameSession(chat1Id, "HV Cleanroom Plan"));
+        state.createNewSession();
+
+        AgentTool readOtherTool = null;
+        for (AgentTool t : JeaToolRegistry.buildDefaultTools(null, null, 16, 25)) {
+            if ("read_other_chats".equals(t.definition().name())) {
+                readOtherTool = t;
+                break;
+            }
+        }
+        assertNotNull("read_other_chats tool must be registered", readOtherTool);
+
+        String listOut = readOtherTool.execute(new JsonObject());
+        assertTrue("read_other_chats list must show renamed title", listOut.contains("HV Cleanroom Plan"));
+        assertTrue("read_other_chats list must include chat1Id", listOut.contains(chat1Id));
+
+        JsonObject queryArgs = new JsonObject();
+        queryArgs.addProperty("query", "HV Cleanroom Plan");
+        String queryOut = readOtherTool.execute(queryArgs);
+        assertTrue("read_other_chats query must resolve renamed chat", queryOut.contains(chat1Id) && queryOut.contains("HV Cleanroom Plan"));
+
+        // Verify persistence after reloadFromDisk
+        state.reloadFromDisk();
+        state.selectSession(chat1Id);
+        assertEquals("HV Cleanroom Plan", state.getActiveSession().title);
     }
 }

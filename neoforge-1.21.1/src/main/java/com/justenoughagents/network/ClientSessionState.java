@@ -30,9 +30,13 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.stream.Stream;
 
 /**
  * Thread-safe client-side session state shared between SightHudOverlay, QuickAskScreen, JeaMainScreen, and /jeac CLI.
@@ -42,6 +46,10 @@ public final class ClientSessionState {
     private static final ClientSessionState INSTANCE = new ClientSessionState();
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final int MAX_SAVED_SESSIONS = 30;
+    public static final int MAX_OTHER_CHAT_MESSAGES = 20;
+    public static final int MAX_OTHER_CHAT_CHARS = 4000;
+
+    private final Path storageRootOverride;
 
     public static final class ChatSession {
         public final String id;
@@ -77,10 +85,28 @@ public final class ClientSessionState {
     private volatile StorageAggregator.StorageSnapshot serverStorageSnapshot = StorageAggregator.StorageSnapshot.empty();
 
     private ClientSessionState() {
+        this(null);
+    }
+
+    private ClientSessionState(Path storageRootOverride) {
+        this.storageRootOverride = storageRootOverride;
     }
 
     public static ClientSessionState getInstance() {
         return INSTANCE;
+    }
+
+    public static ClientSessionState createForTesting(Path storageRoot) {
+        return new ClientSessionState(storageRoot);
+    }
+
+    public static boolean isSafeSessionId(String sessionId) {
+        return sessionId != null && !sessionId.isEmpty() && sessionId.matches("[a-zA-Z0-9_-]+");
+    }
+
+    public static String sanitizeSessionId(String sessionId) {
+        if (sessionId == null) return "";
+        return sessionId.replaceAll("[^a-zA-Z0-9_-]", "");
     }
 
     private synchronized void ensureLoaded() {
@@ -91,6 +117,7 @@ public final class ClientSessionState {
             ChatSession fresh = new ChatSession(newSessionId(), "New Chat", System.currentTimeMillis());
             sessions.add(fresh);
             activeSession = fresh;
+            persistSessionContextFile(fresh);
         } else {
             sessions.sort(Comparator.comparingLong((ChatSession s) -> s.updatedAtMs).reversed());
             activeSession = sessions.get(0);
@@ -121,8 +148,10 @@ public final class ClientSessionState {
         sessions.add(0, fresh);
         activeSession = fresh;
         while (sessions.size() > MAX_SAVED_SESSIONS) {
-            sessions.remove(sessions.size() - 1);
+            ChatSession removed = sessions.remove(sessions.size() - 1);
+            deleteSessionContextFile(removed.id);
         }
+        persistSessionContextFile(fresh);
         saveChatsToDiskAsync();
         return fresh;
     }
@@ -140,14 +169,42 @@ public final class ClientSessionState {
     public synchronized void deleteSession(String sessionId) {
         ensureLoaded();
         sessions.removeIf(s -> s.id.equals(sessionId));
+        deleteSessionContextFile(sessionId);
         if (sessions.isEmpty()) {
             ChatSession fresh = new ChatSession(newSessionId(), "New Chat", System.currentTimeMillis());
             sessions.add(fresh);
             activeSession = fresh;
+            persistSessionContextFile(fresh);
         } else if (activeSession == null || activeSession.id.equals(sessionId)) {
             activeSession = sessions.get(0);
         }
         saveChatsToDiskAsync();
+    }
+
+    public synchronized boolean renameSession(String id, String newTitle) {
+        if (id == null || id.isBlank() || newTitle == null) {
+            return false;
+        }
+        String cleaned = newTitle.replace('\r', ' ').replace('\n', ' ').replaceAll("\\s+", " ").trim();
+        if (cleaned.isEmpty()) {
+            return false;
+        }
+        if (cleaned.length() > 40) {
+            cleaned = cleaned.substring(0, 40).trim();
+        }
+        if (cleaned.isEmpty()) {
+            return false;
+        }
+        ensureLoaded();
+        ChatSession target = findSessionById(id);
+        if (target == null) {
+            return false;
+        }
+        target.title = cleaned;
+        target.updatedAtMs = System.currentTimeMillis();
+        persistSessionContextFile(target);
+        saveChatsToDiskAsync();
+        return true;
     }
 
     public synchronized List<LlmModels.ChatMessage> getChatHistory() {
@@ -155,14 +212,29 @@ public final class ClientSessionState {
         return new ArrayList<>(activeSession.messages);
     }
 
-    public synchronized void clearChatHistory() {
+    public synchronized void appendMessageToActiveSession(LlmModels.ChatMessage message) {
+        if (message == null) return;
+        ensureLoaded();
+        activeSession.messages.add(message);
+        activeSession.updatedAtMs = System.currentTimeMillis();
+        persistSessionContextFile(activeSession);
+        saveChatsToDiskAsync();
+    }
+
+    public synchronized void clearActiveSessionContent() {
         ensureLoaded();
         activeSession.messages.clear();
         activeSession.lastPromptTokens = -1;
         activeSession.lastPromptMessageCount = -1;
-        activeSession.title = "New Chat";
         activeSession.updatedAtMs = System.currentTimeMillis();
+        persistSessionContextFile(activeSession);
         saveChatsToDiskAsync();
+    }
+
+    public synchronized void clearChatHistory() {
+        ensureLoaded();
+        activeSession.title = "New Chat";
+        clearActiveSessionContent();
     }
 
     public synchronized int getActiveSessionUsedTokens() {
@@ -266,6 +338,7 @@ public final class ClientSessionState {
                 ensureLoaded();
                 activeSession.messages.add(LlmModels.ChatMessage.assistant(msg));
                 activeSession.updatedAtMs = System.currentTimeMillis();
+                persistSessionContextFile(activeSession);
                 saveChatsToDiskAsync();
             }
             String sender = LocalMcpServer.getInstance().getConnectedClientName();
@@ -362,6 +435,7 @@ public final class ClientSessionState {
             sessions.remove(targetSession);
             sessions.add(0, targetSession);
             historySnapshot = new ArrayList<>(targetSession.messages);
+            persistSessionContextFile(targetSession);
             saveChatsToDiskAsync();
         }
 
@@ -453,6 +527,7 @@ public final class ClientSessionState {
                         targetSession.lastPromptTokens = -1;
                         targetSession.lastPromptMessageCount = -1;
                         targetSession.updatedAtMs = System.currentTimeMillis();
+                        persistSessionContextFile(targetSession);
                         saveChatsToDiskAsync();
                     }
                     setPendingNotice(handover.notice());
@@ -514,6 +589,7 @@ public final class ClientSessionState {
             synchronized (this) {
                 targetSession.messages.add(LlmModels.ChatMessage.assistant(finalText, finalThinking));
                 targetSession.updatedAtMs = System.currentTimeMillis();
+                persistSessionContextFile(targetSession);
                 saveChatsToDiskAsync();
             }
             if (showInHud) {
@@ -529,66 +605,318 @@ public final class ClientSessionState {
         return mc.level != null ? mc.level.registryAccess() : null;
     }
 
-    private Path getChatsFilePath() {
+    private Path getStorageRoot() {
+        if (storageRootOverride != null) {
+            return storageRootOverride;
+        }
         try {
-            return FMLPaths.GAMEDIR.get().resolve("jea_local").resolve("chats.json");
+            return FMLPaths.GAMEDIR.get().resolve("jea_local");
         } catch (Throwable ignored) {
-            return Path.of("jea_local", "chats.json");
+            return Path.of("jea_local");
+        }
+    }
+
+    private Path getChatsFilePath() {
+        return getStorageRoot().resolve("chats.json");
+    }
+
+    public Path getChatsDirectoryPath() {
+        return getStorageRoot().resolve("chats");
+    }
+
+    public Path resolveChatContextFile(String sessionId) {
+        if (!isSafeSessionId(sessionId)) {
+            throw new IllegalArgumentException("Invalid session ID (path traversal rejected): " + sessionId);
+        }
+        Path chatsDir = getChatsDirectoryPath().toAbsolutePath().normalize();
+        Path candidate = chatsDir.resolve(sessionId + ".json").normalize();
+        if (!candidate.startsWith(chatsDir) || !chatsDir.equals(candidate.getParent())) {
+            throw new IllegalArgumentException("Path traversal rejected for session ID: " + sessionId);
+        }
+        return candidate;
+    }
+
+    public static String executeReadOtherChatsTool(ClientSessionState state, String action, String chatId, String query, int limit) {
+        if (state == null) {
+            return "Chat session storage is unavailable.";
+        }
+        String act = action == null ? "" : action.trim().toLowerCase(Locale.ROOT);
+        boolean hasId = chatId != null && !chatId.isBlank();
+        boolean hasQuery = query != null && !query.isBlank();
+        if ("read".equals(act) || hasId || hasQuery) {
+            return state.readOtherChatForTool(chatId, query, limit);
+        }
+        return state.listSavedChatsForTool();
+    }
+
+    public static String executeReadOtherChatsOnInstance(String action, String chatId, String query, int limit) {
+        return executeReadOtherChatsTool(getInstance(), action, chatId, query, limit);
+    }
+
+    public synchronized String listSavedChatsForTool() {
+        ensureLoaded();
+        if (sessions.isEmpty()) {
+            return "No saved chats found.";
+        }
+        String activeId = activeSession != null ? activeSession.id : "";
+        StringBuilder sb = new StringBuilder();
+        sb.append("Saved chats (").append(sessions.size()).append(" total):\n");
+        for (ChatSession s : sessions) {
+            boolean isActive = s.id.equals(activeId);
+            String preview = "";
+            if (!s.messages.isEmpty()) {
+                LlmModels.ChatMessage last = s.messages.get(s.messages.size() - 1);
+                String raw = last.content() == null ? "" : last.content().replaceAll("\\s+", " ").trim();
+                preview = raw.length() > 80 ? raw.substring(0, 80) + "..." : raw;
+            }
+            sb.append(" - ");
+            if (isActive) {
+                sb.append("[ACTIVE] ");
+            }
+            sb.append("id=").append(s.id)
+                    .append(" | title=\"").append(s.title).append("\"")
+                    .append(" | messages=").append(s.messages.size());
+            if (!preview.isEmpty()) {
+                sb.append(" | preview=\"").append(preview).append("\"");
+            }
+            sb.append("\n");
+        }
+        return sb.toString().trim();
+    }
+
+    public synchronized String readOtherChatForTool(String chatId, String query, int maxMessages) {
+        ensureLoaded();
+        String trimmedId = chatId == null ? "" : chatId.trim();
+        String trimmedQuery = query == null ? "" : query.trim();
+        if (trimmedId.isEmpty() && trimmedQuery.isEmpty()) {
+            return listSavedChatsForTool();
+        }
+
+        int boundedMessages = maxMessages <= 0
+                ? MAX_OTHER_CHAT_MESSAGES
+                : Math.min(MAX_OTHER_CHAT_MESSAGES, maxMessages);
+
+        String targetId;
+        if (!trimmedId.isEmpty()) {
+            if (!isSafeSessionId(trimmedId)) {
+                return "Error: Invalid chat_id '" + trimmedId + "' — only [a-zA-Z0-9_-] characters are allowed (path traversal rejected).";
+            }
+            targetId = trimmedId;
+        } else {
+            ChatSession matched = findSessionByQuery(trimmedQuery);
+            if (matched == null) {
+                return "No saved chat matched query '" + trimmedQuery + "'.";
+            }
+            targetId = matched.id;
+        }
+
+        Path chatFile;
+        try {
+            chatFile = resolveChatContextFile(targetId);
+        } catch (IllegalArgumentException e) {
+            return "Error: " + e.getMessage();
+        }
+
+        if (!Files.isRegularFile(chatFile)) {
+            ChatSession inMem = findSessionById(targetId);
+            if (inMem != null) {
+                persistSessionContextFile(inMem);
+            }
+        }
+        if (!Files.isRegularFile(chatFile)) {
+            return "No saved chat found with id '" + targetId + "'.";
+        }
+
+        ChatSession loaded;
+        try {
+            String raw = Files.readString(chatFile, StandardCharsets.UTF_8);
+            JsonObject obj = JsonParser.parseString(raw).getAsJsonObject();
+            loaded = deserializeSession(obj);
+        } catch (Exception e) {
+            return "Failed to read chat context file for '" + targetId + "': " + e.getMessage();
+        }
+
+        boolean isActive = activeSession != null && loaded.id.equals(activeSession.id);
+        int total = loaded.messages.size();
+        int start = Math.max(0, total - boundedMessages);
+        int shown = total - start;
+
+        StringBuilder sb = new StringBuilder();
+        sb.append("=== Chat Context: \"").append(loaded.title).append("\" (id=").append(loaded.id);
+        if (isActive) {
+            sb.append(", ACTIVE");
+        }
+        sb.append(", showing ").append(shown).append("/").append(total).append(" recent messages) ===\n");
+        if (total == 0) {
+            sb.append("(Chat has no messages.)");
+            return sb.toString();
+        }
+        for (int i = start; i < total; i++) {
+            LlmModels.ChatMessage m = loaded.messages.get(i);
+            String roleLabel = m.role() == LlmModels.Role.ASSISTANT ? "ASSISTANT" : "USER";
+            String content = m.content() == null ? "" : m.content();
+            sb.append("[").append(roleLabel).append("] ").append(content).append("\n");
+        }
+
+        String result = sb.toString().trim();
+        if (result.length() > MAX_OTHER_CHAT_CHARS) {
+            String suffix = "\n...[truncated to " + MAX_OTHER_CHAT_CHARS + " chars]";
+            int keep = Math.max(0, MAX_OTHER_CHAT_CHARS - suffix.length());
+            return result.substring(0, keep) + suffix;
+        }
+        return result;
+    }
+
+    private ChatSession findSessionById(String sessionId) {
+        for (ChatSession s : sessions) {
+            if (s.id.equals(sessionId)) {
+                return s;
+            }
+        }
+        return null;
+    }
+
+    private ChatSession findSessionByQuery(String query) {
+        String lower = query.toLowerCase(Locale.ROOT);
+        String activeId = activeSession != null ? activeSession.id : "";
+        ChatSession activeFallback = null;
+        for (ChatSession s : sessions) {
+            if (matchesSession(s, lower)) {
+                if (!s.id.equals(activeId)) {
+                    return s;
+                }
+                if (activeFallback == null) {
+                    activeFallback = s;
+                }
+            }
+        }
+        return activeFallback;
+    }
+
+    private static boolean matchesSession(ChatSession s, String lowerQuery) {
+        if (s.id != null && s.id.toLowerCase(Locale.ROOT).contains(lowerQuery)) return true;
+        if (s.title != null && s.title.toLowerCase(Locale.ROOT).contains(lowerQuery)) return true;
+        for (LlmModels.ChatMessage m : s.messages) {
+            if (m.content() != null && m.content().toLowerCase(Locale.ROOT).contains(lowerQuery)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static JsonObject serializeSession(ChatSession s) {
+        JsonObject obj = new JsonObject();
+        obj.addProperty("id", s.id);
+        obj.addProperty("title", s.title);
+        obj.addProperty("updatedAtMs", s.updatedAtMs);
+        JsonArray msgs = new JsonArray();
+        for (LlmModels.ChatMessage m : s.messages) {
+            if (m.role() == LlmModels.Role.USER || m.role() == LlmModels.Role.ASSISTANT) {
+                JsonObject mObj = new JsonObject();
+                mObj.addProperty("role", m.role().name());
+                mObj.addProperty("content", m.content() == null ? "" : m.content());
+                if (m.hasThinking()) {
+                    mObj.addProperty("thinking", m.thinking());
+                }
+                msgs.add(mObj);
+            }
+        }
+        obj.add("messages", msgs);
+        return obj;
+    }
+
+    private static ChatSession deserializeSession(JsonObject obj) {
+        String rawId = obj.has("id") ? obj.get("id").getAsString() : "";
+        String id = sanitizeSessionId(rawId);
+        if (id.isEmpty()) {
+            id = newSessionId();
+        }
+        String title = obj.has("title") ? obj.get("title").getAsString() : "Saved Chat";
+        long updated = obj.has("updatedAtMs") ? obj.get("updatedAtMs").getAsLong() : System.currentTimeMillis();
+        ChatSession session = new ChatSession(id, title, updated);
+        if (obj.has("messages") && obj.get("messages").isJsonArray()) {
+            for (JsonElement mEl : obj.getAsJsonArray("messages")) {
+                JsonObject mObj = mEl.getAsJsonObject();
+                String roleStr = mObj.has("role") ? mObj.get("role").getAsString() : "USER";
+                String content = mObj.has("content") ? mObj.get("content").getAsString() : "";
+                String thinking = mObj.has("thinking") && !mObj.get("thinking").isJsonNull()
+                        ? mObj.get("thinking").getAsString() : null;
+                LlmModels.Role role = "ASSISTANT".equalsIgnoreCase(roleStr) ? LlmModels.Role.ASSISTANT : LlmModels.Role.USER;
+                session.messages.add(role == LlmModels.Role.ASSISTANT
+                        ? LlmModels.ChatMessage.assistant(content, thinking)
+                        : LlmModels.ChatMessage.user(content));
+            }
+        }
+        return session;
+    }
+
+    private void persistSessionContextFile(ChatSession s) {
+        if (s == null || !isSafeSessionId(s.id)) return;
+        try {
+            Path file = resolveChatContextFile(s.id);
+            Files.createDirectories(file.getParent());
+            Files.writeString(file, GSON.toJson(serializeSession(s)), StandardCharsets.UTF_8);
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void deleteSessionContextFile(String sessionId) {
+        if (!isSafeSessionId(sessionId)) return;
+        try {
+            Files.deleteIfExists(resolveChatContextFile(sessionId));
+        } catch (Exception ignored) {
         }
     }
 
     private void loadChatsFromDisk() {
-        Path file = getChatsFilePath();
-        if (!Files.isRegularFile(file)) return;
-        try {
-            String raw = Files.readString(file, StandardCharsets.UTF_8);
-            JsonArray arr = JsonParser.parseString(raw).getAsJsonArray();
-            for (JsonElement el : arr) {
-                JsonObject obj = el.getAsJsonObject();
-                String id = obj.has("id") ? obj.get("id").getAsString() : newSessionId();
-                String title = obj.has("title") ? obj.get("title").getAsString() : "Saved Chat";
-                long updated = obj.has("updatedAtMs") ? obj.get("updatedAtMs").getAsLong() : System.currentTimeMillis();
-                ChatSession session = new ChatSession(id, title, updated);
-                if (obj.has("messages") && obj.get("messages").isJsonArray()) {
-                    for (JsonElement mEl : obj.getAsJsonArray("messages")) {
-                        JsonObject mObj = mEl.getAsJsonObject();
-                        String roleStr = mObj.has("role") ? mObj.get("role").getAsString() : "USER";
-                        String content = mObj.has("content") ? mObj.get("content").getAsString() : "";
-                        String thinking = mObj.has("thinking") && !mObj.get("thinking").isJsonNull()
-                                ? mObj.get("thinking").getAsString() : null;
-                        LlmModels.Role role = "ASSISTANT".equalsIgnoreCase(roleStr) ? LlmModels.Role.ASSISTANT : LlmModels.Role.USER;
-                        session.messages.add(role == LlmModels.Role.ASSISTANT
-                                ? LlmModels.ChatMessage.assistant(content, thinking)
-                                : LlmModels.ChatMessage.user(content));
+        Map<String, ChatSession> loadedById = new LinkedHashMap<>();
+
+        // 1. Load dedicated per-chat context files from <storageRoot>/chats/<safeSessionId>.json
+        Path chatsDir = getChatsDirectoryPath();
+        if (Files.isDirectory(chatsDir)) {
+            try (Stream<Path> stream = Files.list(chatsDir)) {
+                List<Path> files = stream
+                        .filter(Files::isRegularFile)
+                        .filter(p -> p.getFileName().toString().endsWith(".json"))
+                        .toList();
+                for (Path p : files) {
+                    try {
+                        String raw = Files.readString(p, StandardCharsets.UTF_8);
+                        JsonObject obj = JsonParser.parseString(raw).getAsJsonObject();
+                        ChatSession session = deserializeSession(obj);
+                        loadedById.put(session.id, session);
+                    } catch (Exception ignored) {
                     }
                 }
-                sessions.add(session);
+            } catch (Exception ignored) {
             }
-        } catch (Exception ignored) {
         }
+
+        // 2. Migrate / load seamlessly from legacy <storageRoot>/chats.json
+        Path legacyFile = getChatsFilePath();
+        if (Files.isRegularFile(legacyFile)) {
+            try {
+                String raw = Files.readString(legacyFile, StandardCharsets.UTF_8);
+                JsonArray arr = JsonParser.parseString(raw).getAsJsonArray();
+                for (JsonElement el : arr) {
+                    JsonObject obj = el.getAsJsonObject();
+                    ChatSession session = deserializeSession(obj);
+                    if (!loadedById.containsKey(session.id)) {
+                        loadedById.put(session.id, session);
+                        persistSessionContextFile(session);
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+        }
+
+        sessions.addAll(loadedById.values());
     }
 
     private void saveChatsToDiskAsync() {
         JsonArray arr = new JsonArray();
         for (ChatSession s : sessions) {
-            JsonObject obj = new JsonObject();
-            obj.addProperty("id", s.id);
-            obj.addProperty("title", s.title);
-            obj.addProperty("updatedAtMs", s.updatedAtMs);
-            JsonArray msgs = new JsonArray();
-            for (LlmModels.ChatMessage m : s.messages) {
-                if (m.role() == LlmModels.Role.USER || m.role() == LlmModels.Role.ASSISTANT) {
-                    JsonObject mObj = new JsonObject();
-                    mObj.addProperty("role", m.role().name());
-                    mObj.addProperty("content", m.content() == null ? "" : m.content());
-                    if (m.hasThinking()) {
-                        mObj.addProperty("thinking", m.thinking());
-                    }
-                    msgs.add(mObj);
-                }
-            }
-            obj.add("messages", msgs);
-            arr.add(obj);
+            arr.add(serializeSession(s));
         }
         String json = GSON.toJson(arr);
         Path file = getChatsFilePath();

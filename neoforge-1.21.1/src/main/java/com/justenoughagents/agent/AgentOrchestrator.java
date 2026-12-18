@@ -36,6 +36,7 @@ public final class AgentOrchestrator {
             1. Tool Discipline:
                - Always inspect live game data before guessing: `inspect_target` (deep NBT/properties/Jade of looked-at target), `inspect_recipes`, `calculate_crafting_tree`, `inspect_loot_tables`, `inspect_multiblocks`, `inspect_ore_dictionary`, `inspect_worldgen`, `inspect_quests`, `read_modpack_guide`, `search_modpack_scripts`, `read_modpack_script`, `get_player_status`, `scan_nearby_entities`, `scan_nearby_blocks`, `list_installed_mods`.
                - Use `type_in_text_bar` to help the player search JEI/EMI/terminals or prefill chat. Use `set_task` for HUD checklists and `create_graph` for flowcharts/factory plans.
+               - Use `read_other_chats` (`action="list"` or `chat_id`/`query`) when the player references another saved chat session's context.
                - For any world/file action, call `propose_command`, `propose_mcfunction`, or `propose_cc_lua` with targeted Minecraft 1.21.1 selectors (never unfiltered `kill @e`). Never claim an action ran until the player approves it.
             2. Bounded Stock Browsing:
                - Call `stock_summary` (default limit 30, hard max 60) to summarize Player Inventory, Modded Storage (AE2/RS/Occultism/QIO prioritized over chests), and Nearby Chests (Lootr ignored).

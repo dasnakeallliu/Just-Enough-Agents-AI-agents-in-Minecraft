@@ -90,6 +90,7 @@ public class JeaMainScreen extends GuiScreen {
     private int statusColor = 0x34D399;
 
     private GuiTextField chatInput;
+    private GuiTextField renameChatInput;
     private GuiTextField craftItemInput;
     private GuiTextField craftCountInput;
     private GuiTextField apiKeyInput;
@@ -97,6 +98,7 @@ public class JeaMainScreen extends GuiScreen {
     private GuiTextField baseUrlInput;
     private GuiTextField skillNameInput;
     private GuiTextField skillContentInput;
+    private String renamingSessionId = null;
 
     public JeaMainScreen() {
         this(0, "", null);
@@ -138,6 +140,7 @@ public class JeaMainScreen extends GuiScreen {
     public void updateScreen() {
         super.updateScreen();
         if (chatInput != null) chatInput.updateCursorCounter();
+        if (renameChatInput != null) renameChatInput.updateCursorCounter();
         if (craftItemInput != null) craftItemInput.updateCursorCounter();
         if (craftCountInput != null) craftCountInput.updateCursorCounter();
         if (apiKeyInput != null) apiKeyInput.updateCursorCounter();
@@ -157,6 +160,7 @@ public class JeaMainScreen extends GuiScreen {
         String prevQty = draftState.getDraftCraftQty();
 
         this.chatInput = null;
+        this.renameChatInput = null;
         this.craftItemInput = null;
         this.craftCountInput = null;
         this.apiKeyInput = null;
@@ -171,6 +175,9 @@ public class JeaMainScreen extends GuiScreen {
 
         List<ClientSessionState.ChatSession> sessions = ClientSessionState.getInstance().getSessions();
         String activeId = ClientSessionState.getInstance().getActiveSessionId();
+        if (renamingSessionId != null && (activeTab != 0 || !renamingSessionId.equals(activeId))) {
+            renamingSessionId = null;
+        }
         boolean hasTask = TaskTracker.getInstance().getActiveTask() != null;
         int bottomReserve = hasTask ? 98 : 76;
         int availListH = Math.max(0, (top + boxH - bottomReserve) - (top + 58));
@@ -179,11 +186,29 @@ public class JeaMainScreen extends GuiScreen {
             ClientSessionState.ChatSession sess = sessions.get(i);
             boolean isCur = sess.id.equals(activeId) && activeTab == 0;
             int ry = top + 58 + i * 20;
-            int itemW = (isCur && sessions.size() > 1) ? sbW - 18 : sbW;
-            this.buttonList.add(FlatButton.nav(200 + i, sbX, ry, itemW, 18, sess.title, isCur));
-            if (isCur && sessions.size() > 1) {
-                this.buttonList.add(new FlatButton(250 + i, sbX + sbW - 16, ry, 16, 18, "x", FlatButton.Style.GHOST));
+            if (isCur && sess.id.equals(renamingSessionId)) {
+                int okW = 22;
+                int fieldW = Math.max(24, sbW - okW - 3);
+                this.renameChatInput = new GuiTextField(fontRendererObj, sbX + 1, ry + 1, fieldW, 16);
+                this.renameChatInput.setMaxStringLength(40);
+                this.renameChatInput.setText(sess.title == null ? "" : sess.title);
+                this.renameChatInput.setFocused(true);
+                this.buttonList.add(new FlatButton(801, sbX + sbW - okW, ry, okW, 18, "OK", FlatButton.Style.SUCCESS));
+            } else {
+                boolean hasDelete = isCur && sessions.size() > 1;
+                int itemW = isCur ? (hasDelete ? sbW - 36 : sbW - 18) : sbW;
+                this.buttonList.add(FlatButton.nav(200 + i, sbX, ry, itemW, 18, sess.title, isCur));
+                if (isCur) {
+                    int renameX = hasDelete ? (sbX + sbW - 34) : (sbX + sbW - 16);
+                    this.buttonList.add(new FlatButton(800, renameX, ry, 16, 18, "R", FlatButton.Style.GHOST));
+                }
+                if (hasDelete) {
+                    this.buttonList.add(new FlatButton(250 + i, sbX + sbW - 16, ry, 16, 18, "x", FlatButton.Style.GHOST));
+                }
             }
+        }
+        if (renamingSessionId != null && this.renameChatInput == null) {
+            renamingSessionId = null;
         }
 
         if (hasTask) {
@@ -290,6 +315,9 @@ public class JeaMainScreen extends GuiScreen {
         }
 
         int histH = Math.max(20, (contentBottom - contentTop) - 48);
+        if (histH >= 18) {
+            this.buttonList.add(new FlatButton(315, padX + innerW - 38, contentTop + 2, 36, 14, "Clear", FlatButton.Style.GHOST));
+        }
         if (ClientSessionState.getInstance().getChatHistory().isEmpty() && !ClientSessionState.getInstance().isBusy() && histH >= 96) {
             int chipW = (innerW - 6) / 2;
             int chipY = contentTop + Math.min(54, histH - 48);
@@ -306,7 +334,7 @@ public class JeaMainScreen extends GuiScreen {
         this.chatInput = new GuiTextField(fontRendererObj, padX + 2, composerY + 2, innerW - 4, 16);
         this.chatInput.setMaxStringLength(1000);
         this.chatInput.setText(prevText);
-        this.chatInput.setFocused(true);
+        this.chatInput.setFocused(this.renameChatInput == null);
 
         int barY = composerY + 22;
         String sendLbl = I18n.format("jea.ui.send");
@@ -618,6 +646,15 @@ public class JeaMainScreen extends GuiScreen {
             }
             return;
         }
+        if (id == 800) {
+            renamingSessionId = ClientSessionState.getInstance().getActiveSessionId();
+            rebuildLayout();
+            return;
+        }
+        if (id == 801) {
+            confirmRenameChat();
+            return;
+        }
 
         if (id == 301 || id == 302) {
             List<PendingActionManager.PendingAction> list = PendingActionManager.getInstance().listAll();
@@ -649,6 +686,13 @@ public class JeaMainScreen extends GuiScreen {
             return;
         }
         if (id == 314) { sendChatPrompt(); return; }
+        if (id == 315) {
+            ClientSessionState.getInstance().clearActiveSessionContent();
+            scrollOffset = 0;
+            setStatus("Chat cleared.", 0xF59E0B);
+            rebuildLayout();
+            return;
+        }
         if (id >= 320 && id < 324) {
             String entry = DEFAULT_STARTERS.get(id - 320);
             int pipe = entry.indexOf('|');
@@ -907,6 +951,21 @@ public class JeaMainScreen extends GuiScreen {
         });
     }
 
+    private void confirmRenameChat() {
+        String targetId = renamingSessionId;
+        String newTitle = renameChatInput != null ? renameChatInput.getText() : "";
+        renamingSessionId = null;
+        if (targetId != null && ClientSessionState.getInstance().renameSession(targetId, newTitle)) {
+            setStatus("Renamed chat.", 0x34D399);
+        }
+        rebuildLayout();
+    }
+
+    private void cancelRenameChat() {
+        renamingSessionId = null;
+        rebuildLayout();
+    }
+
     private void sendChatPrompt() {
         if (chatInput == null) return;
         String text = chatInput.getText().trim();
@@ -943,12 +1002,27 @@ public class JeaMainScreen extends GuiScreen {
 
     @Override
     protected void keyTyped(char typedChar, int keyCode) {
-        if (keyCode == Keyboard.KEY_ESCAPE) { mc.displayGuiScreen(returnScreen); return; }
+        if (keyCode == Keyboard.KEY_ESCAPE) {
+            if (renamingSessionId != null) {
+                cancelRenameChat();
+                return;
+            }
+            mc.displayGuiScreen(returnScreen);
+            return;
+        }
         if (keyCode == Keyboard.KEY_RETURN || keyCode == Keyboard.KEY_NUMPADENTER) {
+            if (renamingSessionId != null && renameChatInput != null) {
+                confirmRenameChat();
+                return;
+            }
             if (activeTab == 0 && chatInput != null && chatInput.isFocused()) { sendChatPrompt(); return; }
             if (activeTab == 1 && craftItemInput != null) { runCraftCalc(); return; }
         }
         if (System.currentTimeMillis() - openedAtMs < 150L) return;
+        if (renameChatInput != null && renameChatInput.isFocused()) {
+            renameChatInput.textboxKeyTyped(typedChar, keyCode);
+            return;
+        }
         if (chatInput != null) chatInput.textboxKeyTyped(typedChar, keyCode);
         if (craftItemInput != null) craftItemInput.textboxKeyTyped(typedChar, keyCode);
         if (craftCountInput != null) craftCountInput.textboxKeyTyped(typedChar, keyCode);
@@ -964,6 +1038,7 @@ public class JeaMainScreen extends GuiScreen {
     protected void mouseClicked(int mouseX, int mouseY, int mouseButton) {
         super.mouseClicked(mouseX, mouseY, mouseButton);
         if (chatInput != null) chatInput.mouseClicked(mouseX, mouseY, mouseButton);
+        if (renameChatInput != null) renameChatInput.mouseClicked(mouseX, mouseY, mouseButton);
         if (craftItemInput != null) craftItemInput.mouseClicked(mouseX, mouseY, mouseButton);
         if (craftCountInput != null) craftCountInput.mouseClicked(mouseX, mouseY, mouseButton);
         if (apiKeyInput != null) apiKeyInput.mouseClicked(mouseX, mouseY, mouseButton);
@@ -1066,6 +1141,7 @@ public class JeaMainScreen extends GuiScreen {
         }
 
         if (chatInput != null) chatInput.drawTextBox();
+        if (renameChatInput != null) renameChatInput.drawTextBox();
         if (craftItemInput != null) craftItemInput.drawTextBox();
         if (craftCountInput != null) craftCountInput.drawTextBox();
         if (apiKeyInput != null) apiKeyInput.drawTextBox();

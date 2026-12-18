@@ -756,4 +756,210 @@ public class Jea112CoreTest {
         assertTrue(llmRes.history().get(0).content().contains("Goal: Build EBF"));
         assertEquals("Recent msg 4", llmRes.history().get(4).content());
     }
+
+    @Test
+    public void testClearActiveSessionContentAndPerChatPersistence() throws Exception {
+        Path gameDir = tempFolder.newFolder("mc_chats_clear").toPath();
+        JeaApiKeyStore.setGameDir(gameDir.toFile());
+
+        com.justenoughagents.network.ClientSessionState state = com.justenoughagents.network.ClientSessionState.getInstance();
+        state.reloadFromDisk(gameDir);
+
+        // Populate first session and persist
+        com.justenoughagents.network.ClientSessionState.ChatSession first = state.getSessions().get(0);
+        first.title = "EBF Notes";
+        first.messages.add(com.justenoughagents.llm.LlmModels.ChatMessage.user("Need 16 Cupronickel Coils"));
+        first.messages.add(com.justenoughagents.llm.LlmModels.ChatMessage.assistant("Craft 16 coils for the EBF.", "Checking GT coils"));
+        first.lastReportedPromptTokens = 4200;
+        first.lastReportedMessageCount = 2;
+        state.persistSession(first);
+
+        // Create second (active) session, populate, and persist
+        state.createNewSession();
+        com.justenoughagents.network.ClientSessionState.ChatSession second = state.getSessions().get(0);
+        String secondId = second.id;
+        assertFalse(first.id.equals(secondId));
+        second.title = "Temporary Scratchpad";
+        second.messages.add(com.justenoughagents.llm.LlmModels.ChatMessage.user("Old message 1"));
+        second.messages.add(com.justenoughagents.llm.LlmModels.ChatMessage.assistant("Old reply 1"));
+        second.lastReportedPromptTokens = 9100;
+        second.lastReportedMessageCount = 2;
+        state.persistSession(second);
+
+        Path firstFile = com.justenoughagents.network.ClientSessionState.resolveSessionFile(gameDir, first.id);
+        Path secondFile = com.justenoughagents.network.ClientSessionState.resolveSessionFile(gameDir, secondId);
+        assertTrue(java.nio.file.Files.isRegularFile(firstFile));
+        assertTrue(java.nio.file.Files.isRegularFile(secondFile));
+
+        // Clear active session content
+        state.clearActiveSessionContent();
+        assertEquals("Active session ID must remain alive after clear", secondId, state.getActiveSessionId());
+        assertTrue("Active chat messages must be empty after clear", state.getChatHistory().isEmpty());
+        assertEquals(-1, second.lastReportedPromptTokens);
+        assertEquals(-1, second.lastReportedMessageCount);
+
+        // Verify persisted dedicated JSON file for cleared active chat is empty while other chat is untouched
+        com.justenoughagents.network.ClientSessionState.ChatSession reloadedSecond =
+                com.justenoughagents.network.ClientSessionState.loadSessionFromDisk(secondFile);
+        assertNotNull(reloadedSecond);
+        assertTrue(reloadedSecond.messages.isEmpty());
+        assertEquals(-1, reloadedSecond.lastReportedPromptTokens);
+
+        com.justenoughagents.network.ClientSessionState.ChatSession reloadedFirst =
+                com.justenoughagents.network.ClientSessionState.loadSessionFromDisk(firstFile);
+        assertNotNull(reloadedFirst);
+        assertEquals("EBF Notes", reloadedFirst.title);
+        assertEquals(2, reloadedFirst.messages.size());
+        assertEquals("Checking GT coils", reloadedFirst.messages.get(1).thinking());
+
+        // Reload all sessions from disk and verify deleteSession removes the dedicated file
+        state.reloadFromDisk(gameDir);
+        assertEquals(2, state.getSessions().size());
+        state.deleteSession(secondId);
+        assertFalse("Deleted session file must be removed from disk", java.nio.file.Files.exists(secondFile));
+        assertTrue("Remaining session file must stay on disk", java.nio.file.Files.isRegularFile(firstFile));
+    }
+
+    @Test
+    public void testReadOtherChatsToolAndPathTraversalRejection() throws Exception {
+        Path gameDir = tempFolder.newFolder("mc_chats_cross").toPath();
+        JeaApiKeyStore.setGameDir(gameDir.toFile());
+
+        com.justenoughagents.network.ClientSessionState state = com.justenoughagents.network.ClientSessionState.getInstance();
+        state.reloadFromDisk(gameDir);
+
+        // Chat A: 25 messages (to test 20-message bound)
+        com.justenoughagents.network.ClientSessionState.ChatSession chatA =
+                new com.justenoughagents.network.ClientSessionState.ChatSession("chat_ebf_01", "Electric Blast Furnace Plan");
+        for (int i = 1; i <= 25; i++) {
+            chatA.messages.add(com.justenoughagents.llm.LlmModels.ChatMessage.user("EBF step message #" + i));
+        }
+        chatA.updatedAtMs = System.currentTimeMillis() - 1000L;
+        com.justenoughagents.network.ClientSessionState.saveSessionToDisk(gameDir, chatA);
+
+        // Chat B: active session
+        com.justenoughagents.network.ClientSessionState.ChatSession chatB =
+                new com.justenoughagents.network.ClientSessionState.ChatSession("chat_active_02", "Current Mining Trip");
+        chatB.messages.add(com.justenoughagents.llm.LlmModels.ChatMessage.user("Where did I leave my EBF notes?"));
+        chatB.updatedAtMs = System.currentTimeMillis();
+        com.justenoughagents.network.ClientSessionState.saveSessionToDisk(gameDir, chatB);
+
+        state.reloadFromDisk(gameDir);
+        state.selectSession("chat_active_02");
+
+        // Verify prompt mentions read_other_chats and tool is registered with zero duplicates
+        assertTrue(com.justenoughagents.agent.AgentOrchestrator.DEFAULT_SYSTEM_PROMPT.contains("read_other_chats"));
+        List<com.justenoughagents.agent.AgentTool> tools =
+                com.justenoughagents.agent.JeaToolRegistry.buildDefaultTools(null, null, 16, 25);
+        com.justenoughagents.agent.AgentTool readOtherTool = null;
+        java.util.Set<String> names = new java.util.HashSet<String>();
+        for (com.justenoughagents.agent.AgentTool t : tools) {
+            String n = t.definition().name();
+            assertFalse("Duplicate tool name: " + n, names.contains(n));
+            names.add(n);
+            if ("read_other_chats".equals(n)) {
+                readOtherTool = t;
+            }
+        }
+        assertNotNull("read_other_chats tool must be registered", readOtherTool);
+
+        // 1. Default list action when chat_id & query are blank
+        String listOut = readOtherTool.execute(new com.google.gson.JsonObject());
+        assertTrue(listOut.contains("chat_ebf_01"));
+        assertTrue(listOut.contains("Electric Blast Furnace Plan"));
+        assertTrue(listOut.contains("25 msgs"));
+        assertTrue(listOut.contains("[chat_active_02] \"Current Mining Trip\" (1 msgs) [ACTIVE]"));
+
+        // 2. Read by chat_id (bounded to max 20 recent messages)
+        com.google.gson.JsonObject readByIdArgs = new com.google.gson.JsonObject();
+        readByIdArgs.addProperty("action", "read");
+        readByIdArgs.addProperty("chat_id", "chat_ebf_01");
+        readByIdArgs.addProperty("max_messages", 50);
+        String readOut = readOtherTool.execute(readByIdArgs);
+        assertTrue(readOut.contains("showing last 20"));
+        assertFalse("Oldest message #1 must be excluded by 20-message bound", readOut.contains("EBF step message #1\n"));
+        assertTrue("Message #6 must be included", readOut.contains("EBF step message #6"));
+        assertTrue("Newest message #25 must be included", readOut.contains("EBF step message #25"));
+        assertTrue("Output must be bounded to <= 4000 chars", readOut.length() <= 4000);
+
+        // 3. Read by query
+        com.google.gson.JsonObject queryArgs = new com.google.gson.JsonObject();
+        queryArgs.addProperty("query", "Blast Furnace");
+        String queryOut = readOtherTool.execute(queryArgs);
+        assertTrue(queryOut.contains("chat_ebf_01"));
+        assertTrue(queryOut.contains("EBF step message #25"));
+
+        // 4. Path-traversal rejection in resolveSessionFile and tool execution
+        String[] badIds = new String[] { "../evil", "..\\evil", "sub/chat", "chat.json", "bad id", "" };
+        for (String bad : badIds) {
+            try {
+                com.justenoughagents.network.ClientSessionState.resolveSessionFile(gameDir, bad);
+                fail("Expected SecurityException for invalid sessionId: " + bad);
+            } catch (SecurityException expected) {
+                // ok
+            }
+        }
+        com.google.gson.JsonObject traversalArgs = new com.google.gson.JsonObject();
+        traversalArgs.addProperty("action", "read");
+        traversalArgs.addProperty("chat_id", "../jeaApi_PRIVITE_DO_NOT_SHARE");
+        String blockedOut = readOtherTool.execute(traversalArgs);
+        assertTrue("Path traversal via tool must be blocked", blockedOut.contains("Blocked"));
+    }
+
+    @Test
+    public void testRenameSessionPersistsAndShowsInReadOtherChats() throws Exception {
+        Path gameDir = tempFolder.newFolder("mc_chats_rename").toPath();
+        JeaApiKeyStore.setGameDir(gameDir.toFile());
+
+        com.justenoughagents.network.ClientSessionState state = com.justenoughagents.network.ClientSessionState.getInstance();
+        state.reloadFromDisk(gameDir);
+
+        com.justenoughagents.network.ClientSessionState.ChatSession sess = state.getSessions().get(0);
+        String sessId = sess.id;
+        sess.updatedAtMs = 1000L;
+        sess.messages.add(com.justenoughagents.llm.LlmModels.ChatMessage.user("How do I automate aluminum?"));
+        state.persistSession(sess);
+
+        // Blank / whitespace-only title must be ignored
+        assertFalse(state.renameSession(sessId, "   \r\n  "));
+        assertEquals("New Chat", sess.title);
+        assertEquals(1000L, sess.updatedAtMs);
+
+        // Newlines collapsed, trimmed, persisted immediately to <safeId>.json
+        assertTrue(state.renameSession(sessId, "  GTNH\r\n  Aluminum\nLine  "));
+        assertEquals("GTNH Aluminum Line", sess.title);
+        assertTrue("updatedAtMs must advance on rename", sess.updatedAtMs > 1000L);
+
+        Path sessFile = com.justenoughagents.network.ClientSessionState.resolveSessionFile(gameDir, sessId);
+        assertTrue(java.nio.file.Files.isRegularFile(sessFile));
+        com.justenoughagents.network.ClientSessionState.ChatSession reloaded =
+                com.justenoughagents.network.ClientSessionState.loadSessionFromDisk(sessFile);
+        assertNotNull(reloaded);
+        assertEquals("GTNH Aluminum Line", reloaded.title);
+
+        // Shows up in read_other_chats tool (list and query)
+        List<com.justenoughagents.agent.AgentTool> tools =
+                com.justenoughagents.agent.JeaToolRegistry.buildDefaultTools(null, null, 16, 25);
+        com.justenoughagents.agent.AgentTool readOtherTool = null;
+        for (com.justenoughagents.agent.AgentTool t : tools) {
+            if ("read_other_chats".equals(t.definition().name())) {
+                readOtherTool = t;
+                break;
+            }
+        }
+        assertNotNull("read_other_chats tool must be registered", readOtherTool);
+
+        String listOut = readOtherTool.execute(new com.google.gson.JsonObject());
+        assertTrue("Renamed title must appear in read_other_chats list", listOut.contains("GTNH Aluminum Line"));
+
+        com.google.gson.JsonObject queryArgs = new com.google.gson.JsonObject();
+        queryArgs.addProperty("query", "Aluminum Line");
+        String queryOut = readOtherTool.execute(queryArgs);
+        assertTrue("Renamed title must be searchable via read_other_chats", queryOut.contains("GTNH Aluminum Line"));
+
+        // Clamping to 40 chars
+        assertTrue(state.renameSession(sessId, "1234567890123456789012345678901234567890EXTRA"));
+        assertEquals(40, sess.title.length());
+        assertEquals("1234567890123456789012345678901234567890", sess.title);
+    }
 }

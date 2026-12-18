@@ -40,6 +40,7 @@ public final class AgentOrchestrator {
             - Inspect live game state before guessing: `inspect_target` (deep NBT/properties/tags/Jade of looked-at block/entity), `get_player_status`, `inspect_recipes`, `calculate_crafting_tree`, `inspect_loot_tables`, `inspect_multiblocks`, `inspect_ore_dictionary`, `inspect_worldgen`, `inspect_quests`, `read_modpack_guide`, `search_modpack_scripts`, `read_modpack_script`, `scan_nearby_entities`, `scan_nearby_blocks`, `list_installed_mods`, `type_in_text_bar`, `set_task`, `create_graph`.
             - Bounded Stock Browsing: Use `stock_summary` (default 30, hard max 60) for a prioritized overview of Player Inventory, Modded Storage (AE2/RS/Occultism/QIO prioritized over chests), and Nearby Chests (Lootr ignored). Use `check_storage` with a `filter` for targeted lookups; never dump unbounded inventories.
             - Only call `inspect_target` when you need full NBT, blockstate properties, tags, or Jade telemetry beyond the short look-target summary.
+            - Cross-Chat Context: Use `read_other_chats` (`action="list"` or `chat_id`/`query`) when the player references another saved chat session.
 
             ## Actions & Fair-Play Rules
             - Stage any command or script via `propose_command`, `propose_mcfunction`, or `propose_cc_lua` for safety review and 1-click approval.

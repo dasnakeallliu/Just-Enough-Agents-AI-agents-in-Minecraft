@@ -912,7 +912,42 @@ public final class JeaToolRegistry {
             }
         });
 
-        // 26+. Third-party Addon Tools registered via JeaApi / JeaRegisterEvent
+        // 26. Read other saved chat sessions from dedicated per-chat context storage
+        tools.add(new AgentTool() {
+            @Override
+            public LlmModels.ToolDefinition definition() {
+                return new LlmModels.ToolDefinition(
+                        "read_other_chats",
+                        "Lists all saved chat sessions (action='list', default when chat_id and query are blank) or reads another saved chat's dedicated context storage (action='read' with chat_id or query, bounded to max 20 recent messages / 4000 chars).",
+                        List.of(
+                                new LlmModels.ToolParameter("action", "string", "Action: 'list' (default when chat_id and query are blank) or 'read'", false),
+                                new LlmModels.ToolParameter("chat_id", "string", "Exact chat session ID to read (alphanumeric, '_' or '-' only)", false),
+                                new LlmModels.ToolParameter("query", "string", "Optional chat title or ID keyword to find and read a saved chat", false),
+                                new LlmModels.ToolParameter("max_messages", "integer", "Max recent messages to read (default 20, hard max 20)", false)
+                        )
+                );
+            }
+
+            @Override
+            public String execute(JsonObject args) {
+                String action = args != null && args.has("action") && !args.get("action").isJsonNull()
+                        ? args.get("action").getAsString().trim() : "";
+                String chatId = args != null && args.has("chat_id") && !args.get("chat_id").isJsonNull()
+                        ? args.get("chat_id").getAsString().trim() : "";
+                String query = args != null && args.has("query") && !args.get("query").isJsonNull()
+                        ? args.get("query").getAsString().trim() : "";
+                int maxMessages = args != null && args.has("max_messages") && !args.get("max_messages").isJsonNull()
+                        ? args.get("max_messages").getAsInt() : 20;
+                try {
+                    return com.justenoughagents.network.ClientSessionState.getInstance()
+                            .readOtherChats(action, chatId, query, maxMessages);
+                } catch (Throwable t) {
+                    return "Reading other chats is only available on the Minecraft client.";
+                }
+            }
+        });
+
+        // 27+. Third-party Addon Tools registered via JeaApi / JeaRegisterEvent
         for (com.justenoughagents.api.JeaAddonTool addonTool : com.justenoughagents.api.JeaApi.getRegisteredTools()) {
             List<LlmModels.ToolParameter> mappedParams = new ArrayList<>();
             if (addonTool.parameters() != null) {
