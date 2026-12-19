@@ -10,7 +10,7 @@
 
 ## Supported Minecraft Versions
 
-All seven versions live in this monorepo and are licensed under the **MIT License**:
+All eight versions live in this monorepo and are licensed under the **MIT License**:
 
 | Minecraft Version | Mod Loader | Java | Directory |
 | :--- | :--- | :--- | :--- |
@@ -19,8 +19,9 @@ All seven versions live in this monorepo and are licensed under the **MIT Licens
 | **1.16.5 ALPHA** | Forge `36.2.42` | Java 8 | [`forge-1.16.5/`](forge-1.16.5/) |
 | **1.20.1** | Forge `47.3.22` | Java 17 | [`/` (repository root)](./) |
 | **1.21.1** | NeoForge `21.1.77` | Java 21 | [`neoforge-1.21.1/`](neoforge-1.21.1/) |
-| **26.1.2** | NeoForge `26.1.2.130` | Java 21 | [`neoforge-26.1.2/`](neoforge-26.1.2/) |
-| **26.4** | NeoForge `26.4.0.34-beta` | Java 21 | [`neoforge-26.4/`](neoforge-26.4/) |
+| **26.1.2** | NeoForge `26.1.2.130` | Java 25 | [`neoforge-26.1.2/`](neoforge-26.1.2/) |
+| **26.4** | NeoForge `26.4.0.34-beta` | Java 25 | [`neoforge-26.4/`](neoforge-26.4/) |
+| **26.4.1** | NeoForge `26.4.1.3-beta` | Java 25 | [`neoforge-26.4.1/`](neoforge-26.4.1/) |
 
 ---
 
@@ -87,6 +88,9 @@ cd neoforge-26.1.2 && ./gradlew.bat build
 
 # Minecraft 26.4 NeoForge
 cd neoforge-26.4 && ./gradlew.bat build
+
+# Minecraft 26.4.1 NeoForge
+cd neoforge-26.4.1 && ./gradlew.bat build
 ```
 
 Compiled mod JARs are output to `<version-dir>/build/libs/`.
