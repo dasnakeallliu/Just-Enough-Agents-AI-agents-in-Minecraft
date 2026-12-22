@@ -16,6 +16,7 @@ import cpw.mods.fml.client.registry.ClientRegistry;
 import cpw.mods.fml.common.FMLCommonHandler;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.gameevent.InputEvent;
+import cpw.mods.fml.common.gameevent.TickEvent;
 import cpw.mods.fml.common.network.FMLNetworkEvent;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
@@ -47,6 +48,7 @@ import java.util.List;
 public final class ClientEvents {
     private static final int BTN_JEA_OPTIONS = 77401;
     private static final int BTN_JEA_INV = 77402;
+    private static volatile boolean initialMcpAutoStartAttempted = false;
 
     public static final KeyBinding KEY_OPEN_GUI = new KeyBinding("key.justenoughagents.open_gui", Keyboard.KEY_J, "key.categories.justenoughagents");
     public static final KeyBinding KEY_QUICK_ASK = new KeyBinding("key.justenoughagents.quick_ask", Keyboard.KEY_K, "key.categories.justenoughagents");
@@ -67,16 +69,41 @@ public final class ClientEvents {
         ClientCommandHandler.instance.registerCommand(new JeaClientCommand());
     }
 
+    public static void ensureMcpAutoStarted() {
+        if (!JeaConfig.mcpAutoStart || LocalMcpServer.getInstance().isRunning()) {
+            return;
+        }
+        try {
+            ClientSessionState.getInstance().startLocalMcpServer();
+        } catch (Throwable t) {
+            com.justenoughagents.JustEnoughAgents.LOGGER.warn("Failed to auto-start Local MCP server", t);
+        }
+    }
+
+    @SubscribeEvent
+    public void onClientTick(TickEvent.ClientTickEvent event) {
+        if (event.phase != TickEvent.Phase.END) return;
+        if (!initialMcpAutoStartAttempted) {
+            initialMcpAutoStartAttempted = true;
+            ensureMcpAutoStarted();
+        }
+    }
+
     @SubscribeEvent
     public void onClientConnect(FMLNetworkEvent.ClientConnectedToServerEvent event) {
         if (JeaConfig.mcpAutoStart && !LocalMcpServer.getInstance().isRunning()) {
             JeaNetwork.runOnClientThread(new Runnable() {
                 @Override
                 public void run() {
-                    ClientSessionState.getInstance().startLocalMcpServer();
+                    ensureMcpAutoStarted();
                 }
             });
         }
+    }
+
+    @SubscribeEvent
+    public void onClientDisconnect(FMLNetworkEvent.ClientDisconnectionFromServerEvent event) {
+        JeaConfig.saveClient();
     }
 
     @SubscribeEvent

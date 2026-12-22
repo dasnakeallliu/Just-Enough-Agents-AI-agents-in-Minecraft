@@ -116,12 +116,14 @@ public final class JeaClientCommands {
                         .then(Commands.literal("start").executes(ctx -> {
                             String res = ClientSessionState.getInstance().startLocalMcpServer();
                             JeaClientConfig.MCP_AUTO_START.set(LocalMcpServer.getInstance().isRunning());
+                            JeaClientConfig.saveToDisk();
                             sendClientChat("[JEA MCP] " + res);
                             return 1;
                         }))
                         .then(Commands.literal("stop").executes(ctx -> {
                             String res = LocalMcpServer.getInstance().stop();
                             JeaClientConfig.MCP_AUTO_START.set(false);
+                            JeaClientConfig.saveToDisk();
                             sendClientChat("[JEA MCP] " + res);
                             return 1;
                         }))
@@ -196,6 +198,7 @@ public final class JeaClientCommands {
         LlmProviderType type = LlmProviderType.fromName(preset);
         JeaClientConfig.ACTIVE_PROVIDER.set(type);
         JeaClientConfig.MODEL_OVERRIDE.set(model == null ? "" : model.trim());
+        JeaClientConfig.saveToDisk();
         sendClientChat("[JEA] Switched provider to " + type.getDisplayName() + " (model: " + JeaClientConfig.resolveModel(type) + ")");
         return 1;
     }

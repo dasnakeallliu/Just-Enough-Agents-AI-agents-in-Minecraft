@@ -1,5 +1,6 @@
 package com.justenoughagents.client;
 
+import com.justenoughagents.JustEnoughAgents;
 import com.justenoughagents.agent.TargetInspector;
 import com.justenoughagents.client.compat.HoveredItemInspector;
 import com.justenoughagents.client.gui.FlatButton;
@@ -57,11 +58,31 @@ public final class ClientEvents {
         MinecraftForge.EVENT_BUS.register(new ClientEvents());
     }
 
+    public static void autoStartMcpIfEnabled() {
+        if (!JeaConfig.mcpAutoStart || !JeaConfig.allowLocalMcpServer) {
+            return;
+        }
+        if (LocalMcpServer.getInstance().isRunning()) {
+            return;
+        }
+        try {
+            String result = ClientSessionState.getInstance().startLocalMcpServer();
+            JustEnoughAgents.LOGGER.info("JEA Local MCP auto-start: {}", result);
+        } catch (Throwable t) {
+            JustEnoughAgents.LOGGER.warn("JEA Local MCP auto-start failed: {}", t.getMessage());
+        }
+    }
+
     @SubscribeEvent
     public void onClientConnect(FMLNetworkEvent.ClientConnectedToServerEvent event) {
         if (JeaConfig.mcpAutoStart && !LocalMcpServer.getInstance().isRunning()) {
-            Minecraft.getMinecraft().addScheduledTask(() -> ClientSessionState.getInstance().startLocalMcpServer());
+            Minecraft.getMinecraft().addScheduledTask(() -> autoStartMcpIfEnabled());
         }
+    }
+
+    @SubscribeEvent
+    public void onClientDisconnect(FMLNetworkEvent.ClientDisconnectionFromServerEvent event) {
+        JeaConfig.saveClient();
     }
 
     @SubscribeEvent

@@ -962,4 +962,101 @@ public class Jea112CoreTest {
         assertEquals(40, sess.title.length());
         assertEquals("1234567890123456789012345678901234567890", sess.title);
     }
+
+    @Test
+    public void testJeaConfigSaveReloadRoundTrip() throws Exception {
+        com.justenoughagents.llm.LlmProviderType origProvider = com.justenoughagents.config.JeaConfig.activeProvider;
+        String origModel = com.justenoughagents.config.JeaConfig.modelOverride;
+        String origCustomBaseUrl = com.justenoughagents.config.JeaConfig.customBaseUrl;
+        String origExternalMcpUrl = com.justenoughagents.config.JeaConfig.externalMcpUrl;
+        boolean origMcpAutoStart = com.justenoughagents.config.JeaConfig.mcpAutoStart;
+        int origMcpPort = com.justenoughagents.config.JeaConfig.mcpPort;
+        com.justenoughagents.llm.LlmModels.ThinkingDepth origThinkingDepth = com.justenoughagents.config.JeaConfig.thinkingDepth;
+        boolean origShowThinking = com.justenoughagents.config.JeaConfig.showThinking;
+        ActionExecutionMode origActionMode = com.justenoughagents.config.JeaConfig.actionMode;
+        int origMaxSteps = com.justenoughagents.config.JeaConfig.maxAgentSteps;
+        boolean origAutoCompress = com.justenoughagents.config.JeaConfig.autoCompressChat;
+        boolean origHudEnabled = com.justenoughagents.config.JeaConfig.hudEnabled;
+        boolean origHudTask = com.justenoughagents.config.JeaConfig.hudShowTaskWindow;
+        boolean origHudGraph = com.justenoughagents.config.JeaConfig.hudShowGraphWindow;
+
+        java.lang.reflect.Field mcHomeField = net.minecraftforge.fml.relauncher.FMLInjectionData.class.getDeclaredField("minecraftHome");
+        mcHomeField.setAccessible(true);
+        Object origMcHome = mcHomeField.get(null);
+
+        try {
+            java.io.File cfgDir = tempFolder.newFolder("jea_cfg_roundtrip");
+            mcHomeField.set(null, cfgDir.getParentFile());
+            com.justenoughagents.config.JeaConfig.load(cfgDir);
+
+            com.justenoughagents.config.JeaConfig.activeProvider = com.justenoughagents.llm.LlmProviderType.ANTHROPIC;
+            com.justenoughagents.config.JeaConfig.modelOverride = "claude-sonnet-5-5";
+            com.justenoughagents.config.JeaConfig.customBaseUrl = "http://127.0.0.1:11434/v1";
+            com.justenoughagents.config.JeaConfig.externalMcpUrl = "http://127.0.0.1:4321/mcp";
+            com.justenoughagents.config.JeaConfig.mcpAutoStart = true;
+            com.justenoughagents.config.JeaConfig.mcpPort = 25599;
+            com.justenoughagents.config.JeaConfig.thinkingDepth = com.justenoughagents.llm.LlmModels.ThinkingDepth.HIGH;
+            com.justenoughagents.config.JeaConfig.showThinking = false;
+            com.justenoughagents.config.JeaConfig.actionMode = ActionExecutionMode.AUTO_SAFE;
+            com.justenoughagents.config.JeaConfig.maxAgentSteps = 12;
+            com.justenoughagents.config.JeaConfig.autoCompressChat = false;
+            com.justenoughagents.config.JeaConfig.hudEnabled = false;
+            com.justenoughagents.config.JeaConfig.hudShowTaskWindow = false;
+            com.justenoughagents.config.JeaConfig.hudShowGraphWindow = false;
+
+            com.justenoughagents.config.JeaConfig.saveClient();
+
+            java.io.File cfgFile = new java.io.File(cfgDir, "justenoughagents-client.cfg");
+            assertTrue("justenoughagents-client.cfg must be written to disk", cfgFile.isFile());
+
+            // Overwrite in-memory values before reloading to prove values come from disk
+            com.justenoughagents.config.JeaConfig.activeProvider = com.justenoughagents.llm.LlmProviderType.OPENAI;
+            com.justenoughagents.config.JeaConfig.modelOverride = "";
+            com.justenoughagents.config.JeaConfig.customBaseUrl = "";
+            com.justenoughagents.config.JeaConfig.externalMcpUrl = "";
+            com.justenoughagents.config.JeaConfig.mcpAutoStart = false;
+            com.justenoughagents.config.JeaConfig.mcpPort = 25580;
+            com.justenoughagents.config.JeaConfig.thinkingDepth = com.justenoughagents.llm.LlmModels.ThinkingDepth.OFF;
+            com.justenoughagents.config.JeaConfig.showThinking = true;
+            com.justenoughagents.config.JeaConfig.actionMode = ActionExecutionMode.ASK;
+            com.justenoughagents.config.JeaConfig.maxAgentSteps = 20;
+            com.justenoughagents.config.JeaConfig.autoCompressChat = true;
+            com.justenoughagents.config.JeaConfig.hudEnabled = true;
+            com.justenoughagents.config.JeaConfig.hudShowTaskWindow = true;
+            com.justenoughagents.config.JeaConfig.hudShowGraphWindow = true;
+
+            com.justenoughagents.config.JeaConfig.load(cfgDir);
+
+            assertEquals(com.justenoughagents.llm.LlmProviderType.ANTHROPIC, com.justenoughagents.config.JeaConfig.activeProvider);
+            assertEquals("claude-sonnet-5-5", com.justenoughagents.config.JeaConfig.modelOverride);
+            assertEquals("http://127.0.0.1:11434/v1", com.justenoughagents.config.JeaConfig.customBaseUrl);
+            assertEquals("http://127.0.0.1:4321/mcp", com.justenoughagents.config.JeaConfig.externalMcpUrl);
+            assertTrue(com.justenoughagents.config.JeaConfig.mcpAutoStart);
+            assertEquals(25599, com.justenoughagents.config.JeaConfig.mcpPort);
+            assertEquals(com.justenoughagents.llm.LlmModels.ThinkingDepth.HIGH, com.justenoughagents.config.JeaConfig.thinkingDepth);
+            assertFalse(com.justenoughagents.config.JeaConfig.showThinking);
+            assertEquals(ActionExecutionMode.AUTO_SAFE, com.justenoughagents.config.JeaConfig.actionMode);
+            assertEquals(12, com.justenoughagents.config.JeaConfig.maxAgentSteps);
+            assertFalse(com.justenoughagents.config.JeaConfig.autoCompressChat);
+            assertFalse(com.justenoughagents.config.JeaConfig.hudEnabled);
+            assertFalse(com.justenoughagents.config.JeaConfig.hudShowTaskWindow);
+            assertFalse(com.justenoughagents.config.JeaConfig.hudShowGraphWindow);
+        } finally {
+            mcHomeField.set(null, origMcHome);
+            com.justenoughagents.config.JeaConfig.activeProvider = origProvider;
+            com.justenoughagents.config.JeaConfig.modelOverride = origModel;
+            com.justenoughagents.config.JeaConfig.customBaseUrl = origCustomBaseUrl;
+            com.justenoughagents.config.JeaConfig.externalMcpUrl = origExternalMcpUrl;
+            com.justenoughagents.config.JeaConfig.mcpAutoStart = origMcpAutoStart;
+            com.justenoughagents.config.JeaConfig.mcpPort = origMcpPort;
+            com.justenoughagents.config.JeaConfig.thinkingDepth = origThinkingDepth;
+            com.justenoughagents.config.JeaConfig.showThinking = origShowThinking;
+            com.justenoughagents.config.JeaConfig.actionMode = origActionMode;
+            com.justenoughagents.config.JeaConfig.maxAgentSteps = origMaxSteps;
+            com.justenoughagents.config.JeaConfig.autoCompressChat = origAutoCompress;
+            com.justenoughagents.config.JeaConfig.hudEnabled = origHudEnabled;
+            com.justenoughagents.config.JeaConfig.hudShowTaskWindow = origHudTask;
+            com.justenoughagents.config.JeaConfig.hudShowGraphWindow = origHudGraph;
+        }
+    }
 }

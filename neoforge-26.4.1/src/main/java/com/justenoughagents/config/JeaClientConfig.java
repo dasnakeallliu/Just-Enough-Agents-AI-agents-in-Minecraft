@@ -101,9 +101,27 @@ public final class JeaClientConfig {
         b.pop();
 
         SPEC = b.build();
+
+        try {
+            Runtime.getRuntime().addShutdownHook(new Thread(JeaClientConfig::saveToDisk, "JEA-ClientConfig-Shutdown"));
+        } catch (Throwable ignored) {
+        }
     }
 
     private JeaClientConfig() {
+    }
+
+    /**
+     * Flushes modified client config values to disk immediately when the spec is loaded.
+     * Safe and non-throwing even when called before config loading (e.g. in unit tests).
+     */
+    public static void saveToDisk() {
+        try {
+            if (SPEC != null && SPEC.isLoaded()) {
+                SPEC.save();
+            }
+        } catch (Throwable ignored) {
+        }
     }
 
     public static String resolveApiKey(LlmProviderType type) {

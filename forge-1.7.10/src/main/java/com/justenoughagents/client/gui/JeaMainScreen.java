@@ -126,7 +126,22 @@ public class JeaMainScreen extends GuiScreen {
     @Override
     public void onGuiClosed() {
         saveUnsentDrafts();
+        syncEditableSettingsFields();
+        JeaConfig.saveClient();
         Keyboard.enableRepeatEvents(false);
+    }
+
+    private void syncEditableSettingsFields() {
+        if (customModelMode && customModelInput != null) {
+            JeaConfig.modelOverride = customModelInput.getText().trim();
+        }
+        if (baseUrlInput != null && endpointUrlUnlocked) {
+            if (JeaConfig.activeProvider == LlmProviderType.MCP_AGENT) {
+                JeaConfig.externalMcpUrl = baseUrlInput.getText().trim();
+            } else {
+                JeaConfig.customBaseUrl = baseUrlInput.getText().trim();
+            }
+        }
     }
 
     private void saveUnsentDrafts() {
@@ -755,7 +770,15 @@ public class JeaMainScreen extends GuiScreen {
         }
         if (id == 519) { cycleModel(-1); return; }
         if (id == 520 || id == 521) { cycleModel(1); return; }
-        if (id == 522) { customModelMode = !customModelMode; rebuildLayout(); return; }
+        if (id == 522) {
+            if (customModelMode && customModelInput != null) {
+                JeaConfig.modelOverride = customModelInput.getText().trim();
+                JeaConfig.saveClient();
+            }
+            customModelMode = !customModelMode;
+            rebuildLayout();
+            return;
+        }
         if (id == 525) {
             if (revealApiKey && apiKeyInput != null && !isMasked(apiKeyInput.getText())) {
                 JeaApiKeyStore.setApiKey(JeaConfig.activeProvider, apiKeyInput.getText().trim());
@@ -765,7 +788,14 @@ public class JeaMainScreen extends GuiScreen {
             return;
         }
         if (id == 530) {
-            if (endpointUrlUnlocked) { endpointUrlUnlocked = false; } else { showingUrlWarning = true; urlRiskChecked = false; }
+            if (endpointUrlUnlocked) {
+                syncEditableSettingsFields();
+                JeaConfig.saveClient();
+                endpointUrlUnlocked = false;
+            } else {
+                showingUrlWarning = true;
+                urlRiskChecked = false;
+            }
             rebuildLayout();
             return;
         }

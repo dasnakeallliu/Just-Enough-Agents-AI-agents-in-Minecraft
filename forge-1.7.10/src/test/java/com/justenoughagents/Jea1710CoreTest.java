@@ -707,4 +707,98 @@ public class Jea1710CoreTest {
         state.selectSession(chat1Id);
         assertEquals("HV Cleanroom Plan", state.getActiveSession().title);
     }
+
+    @Test
+    public void testJeaConfigSaveReloadRoundTrip() throws Exception {
+        LlmProviderType prevProvider = JeaConfig.activeProvider;
+        String prevModel = JeaConfig.modelOverride;
+        String prevBaseUrl = JeaConfig.customBaseUrl;
+        String prevMcpUrl = JeaConfig.externalMcpUrl;
+        boolean prevMcpAuto = JeaConfig.mcpAutoStart;
+        int prevMcpPort = JeaConfig.mcpPort;
+        LlmModels.ThinkingDepth prevThinking = JeaConfig.thinkingDepth;
+        boolean prevShowThinking = JeaConfig.showThinking;
+        ActionExecutionMode prevActionMode = JeaConfig.actionMode;
+        int prevMaxSteps = JeaConfig.maxAgentSteps;
+        boolean prevAutoCompress = JeaConfig.autoCompressChat;
+        boolean prevHudEnabled = JeaConfig.hudEnabled;
+        boolean prevHudTask = JeaConfig.hudShowTaskWindow;
+        boolean prevHudGraph = JeaConfig.hudShowGraphWindow;
+
+        java.lang.reflect.Field mcHomeField = cpw.mods.fml.relauncher.FMLInjectionData.class.getDeclaredField("minecraftHome");
+        mcHomeField.setAccessible(true);
+        Object prevMcHome = mcHomeField.get(null);
+
+        try {
+            java.io.File cfgDir = tempFolder.newFolder("mc1710_cfg_roundtrip");
+            mcHomeField.set(null, cfgDir.getParentFile());
+            JeaConfig.load(cfgDir);
+
+            // Mutate every persisted user setting to non-default values and flush to disk
+            JeaConfig.activeProvider = LlmProviderType.ANTHROPIC;
+            JeaConfig.modelOverride = "claude-sonnet-5-5";
+            JeaConfig.customBaseUrl = "http://127.0.0.1:18080/v1";
+            JeaConfig.externalMcpUrl = "http://127.0.0.1:3999/mcp";
+            JeaConfig.mcpAutoStart = true;
+            JeaConfig.mcpPort = 25589;
+            JeaConfig.thinkingDepth = LlmModels.ThinkingDepth.HIGH;
+            JeaConfig.showThinking = false;
+            JeaConfig.actionMode = ActionExecutionMode.AUTO_SAFE;
+            JeaConfig.maxAgentSteps = 15;
+            JeaConfig.autoCompressChat = false;
+            JeaConfig.hudEnabled = false;
+            JeaConfig.hudShowTaskWindow = false;
+            JeaConfig.hudShowGraphWindow = false;
+            JeaConfig.saveClient();
+
+            // Clobber in-memory fields to simulate a fresh game restart before reloading
+            JeaConfig.activeProvider = LlmProviderType.OPENAI;
+            JeaConfig.modelOverride = "";
+            JeaConfig.customBaseUrl = "http://127.0.0.1:11434/v1";
+            JeaConfig.externalMcpUrl = "http://127.0.0.1:3000/mcp";
+            JeaConfig.mcpAutoStart = false;
+            JeaConfig.mcpPort = 25580;
+            JeaConfig.thinkingDepth = LlmModels.ThinkingDepth.OFF;
+            JeaConfig.showThinking = true;
+            JeaConfig.actionMode = ActionExecutionMode.ASK;
+            JeaConfig.maxAgentSteps = 6;
+            JeaConfig.autoCompressChat = true;
+            JeaConfig.hudEnabled = true;
+            JeaConfig.hudShowTaskWindow = true;
+            JeaConfig.hudShowGraphWindow = true;
+
+            // Reload from disk and verify every setting round-tripped cleanly
+            JeaConfig.load(cfgDir);
+            assertEquals(LlmProviderType.ANTHROPIC, JeaConfig.activeProvider);
+            assertEquals("claude-sonnet-5-5", JeaConfig.modelOverride);
+            assertEquals("http://127.0.0.1:18080/v1", JeaConfig.customBaseUrl);
+            assertEquals("http://127.0.0.1:3999/mcp", JeaConfig.externalMcpUrl);
+            assertTrue(JeaConfig.mcpAutoStart);
+            assertEquals(25589, JeaConfig.mcpPort);
+            assertEquals(LlmModels.ThinkingDepth.HIGH, JeaConfig.thinkingDepth);
+            assertFalse(JeaConfig.showThinking);
+            assertEquals(ActionExecutionMode.AUTO_SAFE, JeaConfig.actionMode);
+            assertEquals(15, JeaConfig.maxAgentSteps);
+            assertFalse(JeaConfig.autoCompressChat);
+            assertFalse(JeaConfig.hudEnabled);
+            assertFalse(JeaConfig.hudShowTaskWindow);
+            assertFalse(JeaConfig.hudShowGraphWindow);
+        } finally {
+            mcHomeField.set(null, prevMcHome);
+            JeaConfig.activeProvider = prevProvider;
+            JeaConfig.modelOverride = prevModel;
+            JeaConfig.customBaseUrl = prevBaseUrl;
+            JeaConfig.externalMcpUrl = prevMcpUrl;
+            JeaConfig.mcpAutoStart = prevMcpAuto;
+            JeaConfig.mcpPort = prevMcpPort;
+            JeaConfig.thinkingDepth = prevThinking;
+            JeaConfig.showThinking = prevShowThinking;
+            JeaConfig.actionMode = prevActionMode;
+            JeaConfig.maxAgentSteps = prevMaxSteps;
+            JeaConfig.autoCompressChat = prevAutoCompress;
+            JeaConfig.hudEnabled = prevHudEnabled;
+            JeaConfig.hudShowTaskWindow = prevHudTask;
+            JeaConfig.hudShowGraphWindow = prevHudGraph;
+        }
+    }
 }

@@ -29,6 +29,7 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.fml.event.config.ModConfigEvent;
 import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
 import net.neoforged.neoforge.client.event.ClientChatEvent;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
@@ -81,6 +82,17 @@ public final class ClientEvents {
     private ClientEvents() {
     }
 
+    private static void tryAutoStartLocalMcp() {
+        try {
+            if (JeaClientConfig.SPEC.isLoaded()
+                    && JeaClientConfig.MCP_AUTO_START.get()
+                    && !LocalMcpServer.getInstance().isRunning()) {
+                ClientSessionState.getInstance().startLocalMcpServer();
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
     @EventBusSubscriber(modid = JustEnoughAgents.MOD_ID, value = Dist.CLIENT)
     public static final class ModBusEvents {
         @SubscribeEvent
@@ -114,7 +126,17 @@ public final class ClientEvents {
                             (modContainer, parent) -> new JeaMainScreen(3, "", parent)
                     )
             );
-            event.enqueueWork(JadeCompat::init);
+            event.enqueueWork(() -> {
+                JadeCompat.init();
+                tryAutoStartLocalMcp();
+            });
+        }
+
+        @SubscribeEvent
+        public static void onConfigLoading(ModConfigEvent.Loading event) {
+            if (event.getConfig().getSpec() == JeaClientConfig.SPEC) {
+                tryAutoStartLocalMcp();
+            }
         }
     }
 
@@ -127,12 +149,12 @@ public final class ClientEvents {
 
         @SubscribeEvent
         public static void onClientLogin(ClientPlayerNetworkEvent.LoggingIn event) {
-            try {
-                if (JeaClientConfig.MCP_AUTO_START.get() && !LocalMcpServer.getInstance().isRunning()) {
-                    ClientSessionState.getInstance().startLocalMcpServer();
-                }
-            } catch (Throwable ignored) {
-            }
+            tryAutoStartLocalMcp();
+        }
+
+        @SubscribeEvent
+        public static void onClientLogout(ClientPlayerNetworkEvent.LoggingOut event) {
+            JeaClientConfig.saveToDisk();
         }
 
         @SubscribeEvent
@@ -284,6 +306,7 @@ public final class ClientEvents {
             } else if (KEY_TOGGLE_HUD.consumeClick()) {
                 boolean next = !JeaClientConfig.HUD_ENABLED.get();
                 JeaClientConfig.HUD_ENABLED.set(next);
+                JeaClientConfig.saveToDisk();
             }
         }
     }

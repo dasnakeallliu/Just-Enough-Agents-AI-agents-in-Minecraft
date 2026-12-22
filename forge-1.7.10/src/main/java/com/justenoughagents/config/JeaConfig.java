@@ -56,7 +56,7 @@ public final class JeaConfig {
     private JeaConfig() {
     }
 
-    public static void load(File configDir) {
+    public static synchronized void load(File configDir) {
         if (configDir == null) return;
         clientCfg = new Configuration(new File(configDir, "justenoughagents-client.cfg"));
         clientCfg.load();
@@ -100,20 +100,27 @@ public final class JeaConfig {
         if (modpackCfg.hasChanged()) modpackCfg.save();
     }
 
-    public static void saveClient() {
+    public static synchronized void saveClient() {
         if (clientCfg != null) {
-            clientCfg.get("llm", "activeProvider", "OPENAI").set(activeProvider.name());
+            LlmProviderType safeProvider = activeProvider != null ? activeProvider : LlmProviderType.OPENAI;
+            LlmModels.ThinkingDepth safeThinking = thinkingDepth != null ? thinkingDepth : LlmModels.ThinkingDepth.MEDIUM;
+            ActionExecutionMode safeActionMode = actionMode != null ? actionMode : ActionExecutionMode.ASK;
+            int clampedPort = Math.min(65535, Math.max(1024, mcpPort));
+            mcpPort = clampedPort;
+
+            clientCfg.get("llm", "activeProvider", "OPENAI").set(safeProvider.name());
             clientCfg.get("llm", "modelOverride", "").set(modelOverride == null ? "" : modelOverride);
             clientCfg.get("llm", "customBaseUrl", "http://127.0.0.1:11434/v1").set(customBaseUrl == null ? "" : customBaseUrl);
             clientCfg.get("llm", "externalMcpUrl", "http://127.0.0.1:3000/mcp").set(externalMcpUrl == null ? "" : externalMcpUrl);
-            clientCfg.get("llm", "thinkingDepth", "MEDIUM").set(thinkingDepth.name());
+            clientCfg.get("llm", "thinkingDepth", "MEDIUM").set(safeThinking.name());
             clientCfg.get("llm", "showThinking", true).set(showThinking);
             clientCfg.get("llm", "autoCompressChat", true).set(autoCompressChat);
-            clientCfg.get("safety", "actionMode", "ASK").set(actionMode.name());
+            clientCfg.get("safety", "actionMode", "ASK").set(safeActionMode.name());
             clientCfg.get("hud", "hudEnabled", true).set(hudEnabled);
             clientCfg.get("hud", "hudShowTaskWindow", true).set(hudShowTaskWindow);
             clientCfg.get("hud", "hudShowGraphWindow", true).set(hudShowGraphWindow);
             clientCfg.get("mcp", "mcpAutoStart", false).set(mcpAutoStart);
+            clientCfg.get("mcp", "mcpPort", 25580).set(clampedPort);
             clientCfg.save();
         }
         if (modpackCfg != null) {

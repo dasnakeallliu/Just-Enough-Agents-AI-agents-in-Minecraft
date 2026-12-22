@@ -40,6 +40,8 @@ public final class JeaClientConfig {
     public static final ForgeConfigSpec.ConfigValue<String> EXTERNAL_MCP_URL;
     public static final ForgeConfigSpec.BooleanValue EXTERNAL_MCP_BRIDGE_TOOLS;
 
+    private static volatile boolean shutdownHookRegistered = false;
+
     static {
         ForgeConfigSpec.Builder b = new ForgeConfigSpec.Builder();
 
@@ -104,6 +106,31 @@ public final class JeaClientConfig {
     }
 
     private JeaClientConfig() {
+    }
+
+    /**
+     * Flushes in-memory client config changes to {@code config/justenoughagents-client.toml}.
+     * Safe to call even when the ForgeConfigSpec is unloaded (e.g. headless unit tests) or during JVM shutdown.
+     */
+    public static synchronized void saveToDisk() {
+        try {
+            if (SPEC.isLoaded()) {
+                SPEC.save();
+            }
+        } catch (Throwable ignored) {
+            // Never crash UI, logout, shutdown hooks, or unit tests if the backing config is unloaded or read-only
+        }
+    }
+
+    /**
+     * Registers a JVM shutdown hook once to guarantee client settings are flushed when Minecraft exits.
+     */
+    public static synchronized void registerShutdownHookOnce() {
+        if (shutdownHookRegistered) {
+            return;
+        }
+        shutdownHookRegistered = true;
+        Runtime.getRuntime().addShutdownHook(new Thread(JeaClientConfig::saveToDisk, "JEA-ClientConfig-Shutdown"));
     }
 
     public static String resolveApiKey(LlmProviderType type) {

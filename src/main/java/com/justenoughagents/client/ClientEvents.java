@@ -75,6 +75,17 @@ public final class ClientEvents {
     private ClientEvents() {
     }
 
+    public static void tryAutoStartLocalMcp() {
+        try {
+            if (JeaClientConfig.SPEC.isLoaded()
+                    && Boolean.TRUE.equals(JeaClientConfig.MCP_AUTO_START.get())
+                    && !LocalMcpServer.getInstance().isRunning()) {
+                ClientSessionState.getInstance().startLocalMcpServer();
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
     @Mod.EventBusSubscriber(modid = JustEnoughAgents.MOD_ID, value = Dist.CLIENT, bus = Mod.EventBusSubscriber.Bus.MOD)
     public static final class ModBusEvents {
         @SubscribeEvent
@@ -93,11 +104,23 @@ public final class ClientEvents {
 
         @SubscribeEvent
         public static void onClientSetup(FMLClientSetupEvent event) {
+            JeaClientConfig.registerShutdownHookOnce();
             ModLoadingContext.get().registerExtensionPoint(
                     ConfigScreenHandler.ConfigScreenFactory.class,
                     () -> new ConfigScreenHandler.ConfigScreenFactory((mc, parent) -> new JeaMainScreen(3, "", parent))
             );
-            event.enqueueWork(com.justenoughagents.client.compat.JadeCompat::init);
+            event.enqueueWork(() -> {
+                com.justenoughagents.client.compat.JadeCompat.init();
+                tryAutoStartLocalMcp();
+            });
+        }
+
+        @SubscribeEvent
+        public static void onConfigLoading(net.minecraftforge.fml.event.config.ModConfigEvent.Loading event) {
+            if (event.getConfig().getSpec() == JeaClientConfig.SPEC) {
+                JeaClientConfig.registerShutdownHookOnce();
+                tryAutoStartLocalMcp();
+            }
         }
     }
 
@@ -110,12 +133,12 @@ public final class ClientEvents {
 
         @SubscribeEvent
         public static void onClientLogin(net.minecraftforge.client.event.ClientPlayerNetworkEvent.LoggingIn event) {
-            try {
-                if (JeaClientConfig.MCP_AUTO_START.get() && !LocalMcpServer.getInstance().isRunning()) {
-                    ClientSessionState.getInstance().startLocalMcpServer();
-                }
-            } catch (Throwable ignored) {
-            }
+            tryAutoStartLocalMcp();
+        }
+
+        @SubscribeEvent
+        public static void onClientLogout(net.minecraftforge.client.event.ClientPlayerNetworkEvent.LoggingOut event) {
+            JeaClientConfig.saveToDisk();
         }
 
         @SubscribeEvent
@@ -267,6 +290,7 @@ public final class ClientEvents {
             } else if (KEY_TOGGLE_HUD.consumeClick()) {
                 boolean next = !JeaClientConfig.HUD_ENABLED.get();
                 JeaClientConfig.HUD_ENABLED.set(next);
+                JeaClientConfig.saveToDisk();
             }
         }
     }

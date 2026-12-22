@@ -135,6 +135,7 @@ public class JeaMainScreen extends Screen {
 
     @Override
     public void onClose() {
+        JeaClientConfig.saveToDisk();
         Minecraft.getInstance().setScreen(this.returnScreen);
     }
 
@@ -264,6 +265,7 @@ public class JeaMainScreen extends Screen {
                 tr("jea.ui.sight_hud", JeaClientConfig.HUD_ENABLED.get() ? tr("jea.ui.on") : tr("jea.ui.off")),
                 ModernButton.Style.CHIP, () -> {
                     JeaClientConfig.HUD_ENABLED.set(!JeaClientConfig.HUD_ENABLED.get());
+                    JeaClientConfig.saveToDisk();
                     rebuildLayout();
                 }));
 
@@ -513,6 +515,7 @@ public class JeaMainScreen extends Screen {
                         depth != LlmModels.ThinkingDepth.OFF ? ModernButton.Style.NAV_ACTIVE : ModernButton.Style.CHIP, () -> {
                             LlmModels.ThinkingDepth next = depth.next();
                             JeaClientConfig.THINKING_DEPTH.set(next);
+                            JeaClientConfig.saveToDisk();
                             setStatus(tr("jea.thinking.label", tr(next.getLangKey())), 0xFF60A5FA);
                             rebuildLayout();
                         }));
@@ -530,6 +533,7 @@ public class JeaMainScreen extends Screen {
                     showThinking ? ModernButton.Style.NAV_ACTIVE : ModernButton.Style.CHIP, () -> {
                         boolean next = !JeaClientConfig.SHOW_THINKING.get();
                         JeaClientConfig.SHOW_THINKING.set(next);
+                        JeaClientConfig.saveToDisk();
                         setStatus(tr("jea.ui.show_thinking", next ? tr("jea.ui.on") : tr("jea.ui.off")), 0xFF60A5FA);
                         rebuildLayout();
                     }));
@@ -549,6 +553,7 @@ public class JeaMainScreen extends Screen {
             this.addRenderableWidget(ModernButton.of(bx, barY, modeW, 17, modeLabel, modeStyle, () -> {
                 com.justenoughagents.safety.ActionExecutionMode next = actionMode.next();
                 JeaClientConfig.ACTION_MODE.set(next);
+                JeaClientConfig.saveToDisk();
                 String toastKey = switch (next) {
                     case ASK -> "jea.mode.toast_ask";
                     case AUTO_SAFE -> "jea.mode.toast_auto_safe";
@@ -730,6 +735,7 @@ public class JeaMainScreen extends Screen {
             this.addRenderableWidget(ModernButton.of(px, py, pillW, 18, p.getDisplayName(), st, () -> {
                 JeaClientConfig.ACTIVE_PROVIDER.set(p);
                 JeaClientConfig.MODEL_OVERRIDE.set("");
+                JeaClientConfig.saveToDisk();
                 customModelMode = false;
                 revealApiKey = false;
                 endpointUrlUnlocked = false;
@@ -871,6 +877,7 @@ public class JeaMainScreen extends Screen {
                     "Bridge Tools: " + (bridging ? "ON" : "OFF"),
                     bridging ? ModernButton.Style.SUCCESS : ModernButton.Style.CHIP, () -> {
                         JeaClientConfig.EXTERNAL_MCP_BRIDGE_TOOLS.set(!bridging);
+                        JeaClientConfig.saveToDisk();
                         setStatus("External MCP tool bridging " + (!bridging ? "enabled" : "disabled") + " for all providers.", 0xFF60A5FA);
                         rebuildLayout();
                     }));
@@ -935,6 +942,7 @@ public class JeaMainScreen extends Screen {
                         msg = ClientSessionState.getInstance().startLocalMcpServer();
                         JeaClientConfig.MCP_AUTO_START.set(LocalMcpServer.getInstance().isRunning());
                     }
+                    JeaClientConfig.saveToDisk();
                     setStatus(msg, LocalMcpServer.getInstance().isRunning() ? 0xFF34D399 : 0xFFF59E0B);
                     rebuildLayout();
                 }));
@@ -956,10 +964,7 @@ public class JeaMainScreen extends Screen {
                 "Steps: " + curSteps, ModernButton.Style.CHIP, () -> {
                     int nextSteps = nextAgentStepsPreset(JeaClientConfig.MAX_AGENT_STEPS.get());
                     JeaClientConfig.MAX_AGENT_STEPS.set(nextSteps);
-                    try {
-                        JeaClientConfig.SPEC.save();
-                    } catch (Throwable ignored) {
-                    }
+                    JeaClientConfig.saveToDisk();
                     setStatus("Max tool steps set to " + nextSteps + ".", 0xFF60A5FA);
                     rebuildLayout();
                 }));
@@ -974,10 +979,7 @@ public class JeaMainScreen extends Screen {
                 autoCompress ? ModernButton.Style.NAV_ACTIVE : ModernButton.Style.CHIP, () -> {
                     boolean next = !JeaClientConfig.isAutoCompressChatEnabled();
                     JeaClientConfig.AUTO_COMPRESS_CHAT.set(next);
-                    try {
-                        JeaClientConfig.SPEC.save();
-                    } catch (Throwable ignored) {
-                    }
+                    JeaClientConfig.saveToDisk();
                     setStatus("Auto-Compress / Handover " + (next ? "enabled" : "disabled") + ".", 0xFF60A5FA);
                     rebuildLayout();
                 }));
@@ -1132,6 +1134,7 @@ public class JeaMainScreen extends Screen {
                 "HUD: " + (pinGraph ? "ON" : "OFF"),
                 pinGraph ? ModernButton.Style.NAV_ACTIVE : ModernButton.Style.CHIP, () -> {
                     JeaClientConfig.HUD_SHOW_GRAPH_WINDOW.set(!pinGraph);
+                    JeaClientConfig.saveToDisk();
                     setStatus("Bottom-right Mini Graph HUD " + (!pinGraph ? "enabled" : "hidden") + ".", 0xFF60A5FA);
                     rebuildLayout();
                 }));
@@ -1167,6 +1170,7 @@ public class JeaMainScreen extends Screen {
 
     private void selectPresetModel(LlmProviderType provider, LlmProviderType.ModelOption opt) {
         JeaClientConfig.MODEL_OVERRIDE.set(opt.id());
+        JeaClientConfig.saveToDisk();
         modelDropdownOpen = false;
         setStatus("Model set to " + opt.label(), 0xFF34D399);
         rebuildLayout();
@@ -1187,6 +1191,7 @@ public class JeaMainScreen extends Screen {
                 JeaClientConfig.CUSTOM_BASE_URL.set(baseUrlInput.getValue().trim());
             }
         }
+        JeaClientConfig.saveToDisk();
         setStatus("Saved settings for " + current.getDisplayName() + " (" + JeaClientConfig.resolveModel(current) + ").", 0xFF34D399);
     }
 

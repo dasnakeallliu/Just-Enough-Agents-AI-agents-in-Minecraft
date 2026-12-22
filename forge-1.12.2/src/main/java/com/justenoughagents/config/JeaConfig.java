@@ -19,6 +19,7 @@ import java.util.Locale;
 public final class JeaConfig {
     private static Configuration clientCfg;
     private static Configuration modpackCfg;
+    private static boolean shutdownHookRegistered = false;
 
     // Client LLM settings
     public static LlmProviderType activeProvider = LlmProviderType.OPENAI;
@@ -69,7 +70,27 @@ public final class JeaConfig {
     private JeaConfig() {
     }
 
-    public static void load(File configDir) {
+    public static synchronized void registerShutdownHook() {
+        if (shutdownHookRegistered) {
+            return;
+        }
+        shutdownHookRegistered = true;
+        try {
+            Runtime.getRuntime().addShutdownHook(new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        saveClient();
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }, "JEA-Config-Shutdown-Save"));
+        } catch (IllegalStateException ignored) {
+            // JVM is already shutting down
+        }
+    }
+
+    public static synchronized void load(File configDir) {
         if (configDir == null) return;
         clientCfg = new Configuration(new File(configDir, "justenoughagents-client.cfg"));
         clientCfg.load();
@@ -126,21 +147,26 @@ public final class JeaConfig {
         if (modpackCfg.hasChanged()) modpackCfg.save();
     }
 
-    public static void saveClient() {
+    public static synchronized void saveClient() {
         if (clientCfg == null) return;
-        clientCfg.get("llm", "activeProvider", "OPENAI").set(activeProvider.name());
+        LlmProviderType prov = activeProvider != null ? activeProvider : LlmProviderType.OPENAI;
+        LlmModels.ThinkingDepth td = thinkingDepth != null ? thinkingDepth : LlmModels.ThinkingDepth.MEDIUM;
+        ActionExecutionMode mode = actionMode != null ? actionMode : ActionExecutionMode.ASK;
+        clientCfg.get("llm", "activeProvider", "OPENAI").set(prov.name());
         clientCfg.get("llm", "modelOverride", "").set(modelOverride == null ? "" : modelOverride);
         clientCfg.get("llm", "customBaseUrl", "").set(customBaseUrl == null ? "" : customBaseUrl);
-        clientCfg.get("llm", "thinkingDepth", "MEDIUM").set(thinkingDepth.name());
+        clientCfg.get("llm", "thinkingDepth", "MEDIUM").set(td.name());
         clientCfg.get("llm", "showThinking", true).set(showThinking);
         clientCfg.get("llm", "autoCompressChat", true).set(autoCompressChat);
-        clientCfg.get("llm", "actionMode", "ASK").set(actionMode.name());
+        clientCfg.get("llm", "actionMode", "ASK").set(mode.name());
         maxAgentSteps = Math.max(1, Math.min(20, maxAgentSteps));
         clientCfg.get("llm", "maxAgentSteps", 20).set(maxAgentSteps);
         clientCfg.get("sightHud", "hudEnabled", true).set(hudEnabled);
         clientCfg.get("sightHud", "hudShowTaskWindow", true).set(hudShowTaskWindow);
         clientCfg.get("sightHud", "hudShowGraphWindow", true).set(hudShowGraphWindow);
         clientCfg.get("localMcp", "mcpEnabled", false).set(mcpAutoStart);
+        mcpPort = Math.max(1024, Math.min(65535, mcpPort));
+        clientCfg.get("localMcp", "mcpPort", 25580).set(mcpPort);
         clientCfg.get("localMcp", "externalMcpUrl", "http://127.0.0.1:3000/mcp").set(externalMcpUrl == null ? "" : externalMcpUrl);
         clientCfg.save();
     }

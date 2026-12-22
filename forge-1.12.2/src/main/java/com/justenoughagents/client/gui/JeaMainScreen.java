@@ -143,6 +143,17 @@ public class JeaMainScreen extends GuiScreen {
     @Override
     public void onGuiClosed() {
         captureDrafts();
+        if (customModelMode && draftCustomModel != null) {
+            JeaConfig.modelOverride = draftCustomModel.trim();
+        }
+        if (endpointUrlUnlocked && draftBaseUrl != null) {
+            if (JeaConfig.activeProvider == LlmProviderType.MCP_AGENT) {
+                JeaConfig.externalMcpUrl = draftBaseUrl.trim();
+            } else {
+                JeaConfig.customBaseUrl = draftBaseUrl.trim();
+            }
+        }
+        JeaConfig.saveClient();
         Keyboard.enableRepeatEvents(false);
     }
 
@@ -847,7 +858,17 @@ public class JeaMainScreen extends GuiScreen {
             return;
         }
         if (id == 530) {
-            if (endpointUrlUnlocked) { endpointUrlUnlocked = false; } else { showingUrlWarning = true; urlRiskChecked = false; }
+            if (endpointUrlUnlocked) {
+                if (baseUrlInput != null) {
+                    if (JeaConfig.activeProvider == LlmProviderType.MCP_AGENT) JeaConfig.externalMcpUrl = baseUrlInput.getText().trim();
+                    else JeaConfig.customBaseUrl = baseUrlInput.getText().trim();
+                }
+                endpointUrlUnlocked = false;
+                JeaConfig.saveClient();
+            } else {
+                showingUrlWarning = true;
+                urlRiskChecked = false;
+            }
             rebuildLayout();
             return;
         }

@@ -3,6 +3,8 @@ package com.justenoughagents.config;
 import com.justenoughagents.llm.LlmProviderType;
 import net.neoforged.neoforge.common.ModConfigSpec;
 
+import java.util.concurrent.atomic.AtomicBoolean;
+
 /**
  * Client-side configuration for Just Enough Agents.
  * Safe to share in modpacks: personal API keys and MCP tokens are NOT stored here;
@@ -10,6 +12,7 @@ import net.neoforged.neoforge.common.ModConfigSpec;
  */
 public final class JeaClientConfig {
     public static final ModConfigSpec SPEC;
+    private static final AtomicBoolean SHUTDOWN_HOOK_REGISTERED = new AtomicBoolean(false);
 
     public static final ModConfigSpec.EnumValue<LlmProviderType> ACTIVE_PROVIDER;
     public static final ModConfigSpec.ConfigValue<String> MODEL_OVERRIDE;
@@ -101,9 +104,28 @@ public final class JeaClientConfig {
         b.pop();
 
         SPEC = b.build();
+        registerShutdownHook();
     }
 
     private JeaClientConfig() {
+    }
+
+    public static void registerShutdownHook() {
+        if (SHUTDOWN_HOOK_REGISTERED.compareAndSet(false, true)) {
+            try {
+                Runtime.getRuntime().addShutdownHook(new Thread(JeaClientConfig::saveToDisk, "JEA-ClientConfig-Shutdown"));
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    public static void saveToDisk() {
+        try {
+            if (SPEC != null && SPEC.isLoaded()) {
+                SPEC.save();
+            }
+        } catch (Throwable ignored) {
+        }
     }
 
     public static String resolveApiKey(LlmProviderType type) {

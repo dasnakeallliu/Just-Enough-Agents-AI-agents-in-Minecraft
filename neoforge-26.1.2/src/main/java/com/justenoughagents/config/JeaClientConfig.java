@@ -101,9 +101,27 @@ public final class JeaClientConfig {
         b.pop();
 
         SPEC = b.build();
+
+        try {
+            Runtime.getRuntime().addShutdownHook(new Thread(JeaClientConfig::saveToDisk, "JEA-Config-Shutdown"));
+        } catch (Throwable ignored) {
+        }
     }
 
     private JeaClientConfig() {
+    }
+
+    /**
+     * Safely flushes all in-memory NeoForge client config changes to disk (`config/justenoughagents-client.toml`).
+     * Non-throwing even if the config spec has not been loaded yet (e.g., during unit tests or early shutdown).
+     */
+    public static void saveToDisk() {
+        try {
+            if (SPEC != null && SPEC.isLoaded()) {
+                SPEC.save();
+            }
+        } catch (Throwable ignored) {
+        }
     }
 
     public static String resolveApiKey(LlmProviderType type) {

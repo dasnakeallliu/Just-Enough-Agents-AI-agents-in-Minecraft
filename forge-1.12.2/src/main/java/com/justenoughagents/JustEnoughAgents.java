@@ -9,6 +9,7 @@ import com.justenoughagents.network.JeaNetwork;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.common.event.FMLInitializationEvent;
+import net.minecraftforge.fml.common.event.FMLPostInitializationEvent;
 import net.minecraftforge.fml.common.event.FMLPreInitializationEvent;
 import net.minecraftforge.fml.common.event.FMLServerStoppingEvent;
 import net.minecraftforge.fml.relauncher.Side;
@@ -18,7 +19,7 @@ import org.apache.logging.log4j.Logger;
 @Mod(
         modid = JustEnoughAgents.MOD_ID,
         name = "Just Enough Agents",
-        version = "1.1.1",
+        version = "1.1.2",
         acceptableRemoteVersions = "*"
 )
 public class JustEnoughAgents {
@@ -31,6 +32,7 @@ public class JustEnoughAgents {
             JeaApiKeyStore.setGameDir(event.getModConfigurationDirectory().getParentFile());
         }
         JeaConfig.load(event.getModConfigurationDirectory());
+        JeaConfig.registerShutdownHook();
         JeaNetwork.register();
         if (event.getSide() == Side.CLIENT) {
             com.justenoughagents.client.ClientEvents.registerClientHandlers();
@@ -41,6 +43,13 @@ public class JustEnoughAgents {
     @Mod.EventHandler
     public void init(FMLInitializationEvent event) {
         MinecraftForge.EVENT_BUS.post(new JeaRegisterEvent());
+    }
+
+    @Mod.EventHandler
+    public void postInit(FMLPostInitializationEvent event) {
+        if (event.getSide() == Side.CLIENT) {
+            com.justenoughagents.client.ClientEvents.autoStartMcpIfEnabled();
+        }
     }
 
     @Mod.EventHandler
