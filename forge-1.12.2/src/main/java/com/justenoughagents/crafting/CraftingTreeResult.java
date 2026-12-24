@@ -103,8 +103,11 @@ public final class CraftingTreeResult {
     }
 
     private void appendNode(StringBuilder sb, CraftingNode node, String prefix, boolean isLast) {
-        sb.append(prefix).append(isLast ? "\\- " : "|- ")
-                .append(node.displayName()).append(" x").append(node.totalNeeded())
+        sb.append(prefix).append(isLast ? "\\- " : "|- ").append(node.displayName());
+        if (node.itemId() != null && !node.itemId().isEmpty() && !node.itemId().equals(node.displayName())) {
+            sb.append(" (").append(node.itemId()).append(")");
+        }
+        sb.append(" x").append(node.totalNeeded())
                 .append(" [").append(node.recipeType()).append("]");
         if (node.fromStorage() > 0) sb.append(" (stock:").append(node.fromStorage()).append(")");
         if (node.cycleDetected()) sb.append(" (cycle)");

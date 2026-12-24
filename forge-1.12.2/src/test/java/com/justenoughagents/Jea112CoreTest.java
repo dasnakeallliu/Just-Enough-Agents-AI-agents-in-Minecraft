@@ -1059,4 +1059,585 @@ public class Jea112CoreTest {
             com.justenoughagents.config.JeaConfig.hudShowGraphWindow = origHudGraph;
         }
     }
+
+    @Test
+    public void testCompletedQuestsAndMandatorySystemPrompt() throws Exception {
+        java.io.File gameDir = tempFolder.newFolder("mc1122_completed_quests");
+        java.io.File worldDir = new java.io.File(gameDir, "saves/Pack112");
+        java.io.File bqDef = new java.io.File(gameDir, "config/betterquesting/DefaultQuests.json");
+        bqDef.getParentFile().mkdirs();
+        String defJson = "{"
+                + "\"questDatabase:9\":{\"0:10\":{\"questID:3\":9,"
+                + "\"properties:10\":{\"betterquesting:10\":{\"name:8\":\"LV Circuit\",\"desc:8\":\"Craft a circuit.\"}},"
+                + "\"tasks:9\":{\"0:10\":{\"requiredItems:9\":{\"0:10\":{\"id:8\":\"gregtech:meta_item_1\"}}}}}}}";
+        java.nio.file.Files.write(bqDef.toPath(), defJson.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+        String uuid = "11111111-2222-3333-4444-555555555555";
+        java.nio.file.Files.write(new java.io.File(gameDir, "usercache.json").toPath(),
+                ("[{\"name\":\"Alex\",\"uuid\":\"" + uuid + "\"}]").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+        java.io.File bqProg = new java.io.File(worldDir, "betterquesting/QuestProgress.json");
+        bqProg.getParentFile().mkdirs();
+        String progJson = "{\"questProgress:9\":{\"0:10\":{\"questID:3\":9,"
+                + "\"completed:9\":{\"0:10\":{\"uuid:8\":\"" + uuid + "\",\"timestamp:4\":1700000000}}}}}";
+        java.nio.file.Files.write(bqProg.toPath(), progJson.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+        String out = com.justenoughagents.agent.QuestBookReader.inspectCompletedQuests(gameDir.toPath(), worldDir.toPath(), "Alex", "", "all", 25);
+        assertTrue(out.contains("LV Circuit"));
+        assertTrue(out.contains("Completed: 1 / 1"));
+        assertTrue(com.justenoughagents.agent.QuestBookReader.inspectCompletedQuests(gameDir.toPath(), worldDir.toPath(), "../x", "", "completed", 10).contains("invalid player"));
+        assertTrue(com.justenoughagents.agent.QuestBookReader.inspectCompletedQuests(gameDir.toPath(), null, "Alex", "", "completed", 10).contains("unavailable"));
+
+        String prompt = com.justenoughagents.agent.AgentOrchestrator.DEFAULT_SYSTEM_PROMPT;
+        assertTrue(prompt.contains("inspect_recipes"));
+        assertTrue(prompt.contains("inspect_crafttweaker_scripts"));
+        assertTrue(prompt.contains("inspect_completed_quests"));
+
+        List<com.justenoughagents.agent.AgentTool> tools =
+                com.justenoughagents.agent.JeaToolRegistry.buildDefaultTools(null, null, 16, 25);
+        boolean found = false;
+        for (com.justenoughagents.agent.AgentTool t : tools) {
+            if ("inspect_completed_quests".equals(t.definition().name())) {
+                found = true;
+                break;
+            }
+        }
+        assertTrue("inspect_completed_quests tool must be registered", found);
+    }
+
+    @Test
+    public void testBquSplitQuestsQuestIdHighLow210NameCacheLiveHintAndLang() throws Exception {
+        Path gameDir = tempFolder.newFolder("gtnh_1122_bqu").toPath();
+        Path worldDir = gameDir.resolve("saves").resolve("GTNHWorld");
+        String dashedUuid = "8033af20-102c-40cf-a108-a624d2829d42";
+        String undashedUuid = "8033af20102c40cfa108a624d2829d42";
+
+        // 1. .lang localization (with UTF-8 BOM and color codes)
+        Path langFile = gameDir.resolve("config").resolve("betterquesting").resolve("resources")
+                .resolve("betterquesting").resolve("lang").resolve("en_US.lang");
+        java.nio.file.Files.createDirectories(langFile.getParent());
+        String langContent = "\uFEFF"
+                + "# GTNH test lang\n"
+                + "gtnh.line.steam.name=§6Tier 0 - Steam Age\n"
+                + "gtnh.quest42.name=§aSmall Coal Boiler\n"
+                + "gtnh.quest42.desc=Boil water%nto produce §bSteam§r.\n"
+                + "gtnh.quest999.name=High-Bit UUID Quest\n"
+                + "gtnh.quest999.desc=Resolved via non-zero questIDHigh:4 + questIDLow:4.\n";
+        java.nio.file.Files.write(langFile, langContent.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+        // 2. BQU split QuestLine (QuestLine.json holds chapter name; sibling file holds quest ref idHigh:4/idLow:4)
+        String lineFolder = "SteamAge-AAAAAAAAAAAAAAAAAAAAAg==";
+        Path lineFile = gameDir.resolve("config").resolve("betterquesting").resolve("DefaultQuests")
+                .resolve("QuestLines").resolve(lineFolder).resolve("QuestLine.json");
+        java.nio.file.Files.createDirectories(lineFile.getParent());
+        String lineJson = "{\n"
+                + "  \"properties:10\": { \"betterquesting:10\": { \"name:8\": \"gtnh.line.steam.name\" } },\n"
+                + "  \"quests:9\": {\n"
+                + "    \"0:10\": { \"idHigh:4\": 0, \"idLow:4\": 42 }\n"
+                + "  }\n"
+                + "}";
+        java.nio.file.Files.write(lineFile, lineJson.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        // Sibling QuestLine entry file without properties:10 mapping non-zero high/low quest into Steam Age
+        java.nio.file.Files.write(lineFile.getParent().resolve("HighLowEntry.json"),
+                "{ \"idHigh:4\": 123456789, \"idLow:4\": 987654321 }".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+        // 3. BQU split Quests: one with Base64 filename only (0, 42 = AAAAAAAAAAAAAAAAAAAAKg==), one with non-zero questIDHigh/Low
+        Path questsDir = gameDir.resolve("config").resolve("betterquesting").resolve("DefaultQuests")
+                .resolve("Quests").resolve(lineFolder);
+        java.nio.file.Files.createDirectories(questsDir);
+        String q42B64 = java.util.Base64.getEncoder().encodeToString(
+                java.nio.ByteBuffer.allocate(16).putLong(0L).putLong(42L).array());
+        String q42Json = "{\n"
+                + "  \"properties:10\": {\n"
+                + "    \"betterquesting:10\": {\n"
+                + "      \"name:8\": \"gtnh.quest42.name\",\n"
+                + "      \"desc:8\": \"gtnh.quest42.desc\"\n"
+                + "    }\n"
+                + "  },\n"
+                + "  \"tasks:9\": {\n"
+                + "    \"0:10\": { \"requiredItems:9\": { \"0:10\": { \"id:8\": \"railcraft:machine.alpha\", \"Damage:2\": 1 } } }\n"
+                + "  }\n"
+                + "}";
+        java.nio.file.Files.write(questsDir.resolve("SmallBoiler-" + q42B64.replace('+', '-').replace('/', '_') + ".json"),
+                q42Json.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+        String qHighLowJson = "{\n"
+                + "  \"questIDHigh:4\": 123456789,\n"
+                + "  \"questIDLow:4\": 987654321,\n"
+                + "  \"properties:10\": {\n"
+                + "    \"betterquesting:10\": {\n"
+                + "      \"name:8\": \"gtnh.quest999.name\",\n"
+                + "      \"desc:8\": \"gtnh.quest999.desc\"\n"
+                + "    }\n"
+                + "  }\n"
+                + "}";
+        Path otherQuestsDir = gameDir.resolve("config").resolve("betterquesting").resolve("DefaultQuests")
+                .resolve("Quests").resolve("UnmappedFolder");
+        java.nio.file.Files.createDirectories(otherQuestsDir);
+        java.nio.file.Files.write(otherQuestsDir.resolve("HighLowQuest.json"),
+                qHighLowJson.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+        // 4. QuestProgress.json: entry key "2:10" with questIDHigh/Low (0,42), entry "3:10" with questID:8 Base64, entry "4:10" missing ID entirely
+        Path progFile = worldDir.resolve("betterquesting").resolve("QuestProgress.json");
+        java.nio.file.Files.createDirectories(progFile.getParent());
+        String qHighLowB64 = java.util.Base64.getEncoder().encodeToString(
+                java.nio.ByteBuffer.allocate(16).putLong(123456789L).putLong(987654321L).array());
+        String progJson = "{\n"
+                + "  \"questProgress:9\": {\n"
+                + "    \"2:10\": {\n"
+                + "      \"questIDHigh:4\": 0,\n"
+                + "      \"questIDLow:4\": 42,\n"
+                + "      \"completed:9\": { \"0:10\": { \"uuid:8\": \"" + dashedUuid + "\", \"timestamp:4\": 1700000000 } }\n"
+                + "    },\n"
+                + "    \"3:10\": {\n"
+                + "      \"questID:8\": \"" + qHighLowB64 + "\",\n"
+                + "      \"completed:9\": { \"0:10\": { \"uuid:8\": \"" + undashedUuid + "\", \"timestamp:4\": 1700000001 } }\n"
+                + "    },\n"
+                + "    \"4:10\": {\n"
+                + "      \"completed:9\": { \"0:10\": { \"uuid:8\": \"" + undashedUuid + "\", \"timestamp:4\": 1700000002 } }\n"
+                + "    }\n"
+                + "  }\n"
+                + "}";
+        java.nio.file.Files.write(progFile, progJson.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+        // 5a. Without NameCache.json, live player name hint MUST resolve username prominently
+        String withHint = com.justenoughagents.agent.QuestBookReader.inspectCompletedQuests(
+                gameDir, worldDir, undashedUuid, "", "completed", 25, "LiveSteve");
+        assertTrue("Live player name hint must appear in header: " + withHint,
+                withHint.contains("Better Questing Progress: LiveSteve [" + undashedUuid + "]"));
+        assertTrue("Quest 42 title must resolve via .lang + Base64 filename: " + withHint,
+                withHint.contains("Small Coal Boiler"));
+        assertTrue("Chapter name must resolve via QuestLine .lang: " + withHint,
+                withHint.contains("Tier 0 - Steam Age"));
+        assertTrue("Non-zero questIDHigh/Low quest must resolve via Base64 questID:8: " + withHint,
+                withHint.contains("High-Bit UUID Quest"));
+        assertFalse("Must never show #2:10 NBT list entry key: " + withHint, withHint.contains("#2:10"));
+        assertFalse("Must never show #4:10 NBT list entry key: " + withHint, withHint.contains("#4:10"));
+        assertFalse("Must never mislabel as Chapter 2: " + withHint, withHint.contains("Chapter 2"));
+        assertTrue("Missing questID entry must be clearly marked unresolved: " + withHint,
+                withHint.contains("[unresolved] Quest entry at list index 4"));
+
+        // 5b. With NameCache.json (and NO live hint), username MUST resolve from NameCache.json
+        Path nameCacheFile = worldDir.resolve("betterquesting").resolve("NameCache.json");
+        String nameCacheJson = "{\n"
+                + "  \"nameCache:9\": {\n"
+                + "    \"0:10\": { \"isOP:1\": 1, \"uuid:8\": \"" + dashedUuid + "\", \"name:8\": \"CacheHero\" }\n"
+                + "  }\n"
+                + "}";
+        java.nio.file.Files.write(nameCacheFile, nameCacheJson.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        String fromCache = com.justenoughagents.agent.QuestBookReader.inspectCompletedQuests(
+                gameDir, worldDir, undashedUuid, "", "completed", 25);
+        assertTrue("NameCache.json username must appear prominently: " + fromCache,
+                fromCache.contains("Better Questing Progress: CacheHero [" + undashedUuid + "]"));
+
+        // 5c. Lookup by NameCache username also works
+        String byName = com.justenoughagents.agent.QuestBookReader.inspectCompletedQuests(
+                gameDir, worldDir, "CacheHero", "steam age", "completed", 25);
+        assertTrue(byName.contains("Small Coal Boiler"));
+        assertTrue(byName.contains("High-Bit UUID Quest"));
+
+        // 5d. searchQuests (read_quest_books) shares the loader: matches localized .lang title & shows chapter
+        String searchHit = com.justenoughagents.agent.QuestBookReader.searchQuests(gameDir, "small coal boiler", 10);
+        assertTrue("searchQuests must find localized quest title: " + searchHit, searchHit.contains("Small Coal Boiler"));
+        assertTrue("searchQuests must include resolved chapter name: " + searchHit, searchHit.contains("Tier 0 - Steam Age"));
+        assertTrue("searchQuests must include localized description: " + searchHit, searchHit.contains("Boil water to produce Steam."));
+        assertTrue("searchQuests must keep @Damage item notation: " + searchHit, searchHit.contains("railcraft:machine.alpha@1"));
+    }
+
+    @Test
+    public void testBqNumericIdMatchesHighLowAndFtbQuestsAndHqmEnrichment() throws Exception {
+        Path gameDir = tempFolder.newFolder("mc1122_multi_quest").toPath();
+        Path worldDir = gameDir.resolve("saves").resolve("World1");
+        String uuid = "22222222-3333-4444-5555-666666666666";
+        String normUuid = "22222222333344445555666666666666";
+
+        // Forge usernamecache.json
+        java.nio.file.Files.write(gameDir.resolve("usernamecache.json"),
+                ("{\"" + uuid + "\":\"ForgeUser\"}").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+        // 1. Better Questing: QuestDatabase.json with questID:3 = 7, QuestProgress.json with "2:10" + questIDHigh:4=0, questIDLow:4=7
+        Path bqDb = gameDir.resolve("config").resolve("betterquesting").resolve("QuestDatabase.json");
+        java.nio.file.Files.createDirectories(bqDb.getParent());
+        String dbJson = "{\n"
+                + "  \"questDatabase:9\": {\n"
+                + "    \"0:10\": {\n"
+                + "      \"questID:3\": 7,\n"
+                + "      \"properties:10\": { \"betterquesting:10\": { \"name:8\": \"Coke Oven\" } }\n"
+                + "    }\n"
+                + "  },\n"
+                + "  \"questLines:9\": {\n"
+                + "    \"0:10\": {\n"
+                + "      \"properties:10\": { \"betterquesting:10\": { \"name:8\": \"Stone Age\" } },\n"
+                + "      \"quests:9\": { \"0:10\": { \"id:3\": 7 } }\n"
+                + "    }\n"
+                + "  }\n"
+                + "}";
+        java.nio.file.Files.write(bqDb, dbJson.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+        Path bqProg = worldDir.resolve("betterquesting").resolve("QuestProgress.json");
+        java.nio.file.Files.createDirectories(bqProg.getParent());
+        String bqProgJson = "{\n"
+                + "  \"questProgress:9\": {\n"
+                + "    \"2:10\": {\n"
+                + "      \"questIDHigh:4\": 0,\n"
+                + "      \"questIDLow:4\": 7,\n"
+                + "      \"completed:9\": { \"0:10\": { \"uuid:8\": \"" + uuid + "\" } }\n"
+                + "    }\n"
+                + "  }\n"
+                + "}";
+        java.nio.file.Files.write(bqProg, bqProgJson.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+        // 2. FTB Quests 1.12.2 folder layout: chapters/ch1/chapter.snbt + chapters/ch1/abcdef12.snbt
+        Path ftbChDir = gameDir.resolve("config").resolve("ftbquests").resolve("normal").resolve("chapters").resolve("ch1");
+        java.nio.file.Files.createDirectories(ftbChDir);
+        java.nio.file.Files.write(ftbChDir.resolve("chapter.snbt"),
+                "{ title: \"Getting Started\", id: \"ch1\" }".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        java.nio.file.Files.write(ftbChDir.resolve("abcdef12.snbt"),
+                ("{ title: \"Punch a Tree\", id: \"abcdef12\", description: [\"Gather oak logs.\"], "
+                        + "tasks: [{ uid: \"11223344\", type: \"item\", item: \"minecraft:log\" }] }")
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+        Path ftbProg = worldDir.resolve("ftbquests").resolve(uuid + ".snbt");
+        java.nio.file.Files.createDirectories(ftbProg.getParent());
+        java.nio.file.Files.write(ftbProg,
+                ("{ uuid: \"" + uuid + "\", name: \"FtbHero\", completed: { \"abcdef12\": 1 } }")
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+        // 3. HQM 1.12.2 set + player progress
+        Path hqmSet = gameDir.resolve("config").resolve("hqm").resolve("default").resolve("sets").resolve("intro.json");
+        java.nio.file.Files.createDirectories(hqmSet.getParent());
+        java.nio.file.Files.write(hqmSet,
+                ("{\"name\":\"HQM Intro\",\"quests\":[{\"uuid\":\"hqm-q1\",\"name\":\"First Furnace\","
+                        + "\"description\":\"Smelt stone.\",\"tasks\":[{\"items\":[{\"item\":{\"id\":\"minecraft:furnace\"}}]}]}]}")
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        Path hqmPlayer = worldDir.resolve("HardcoreQuesting").resolve("players").resolve(uuid + ".json");
+        java.nio.file.Files.createDirectories(hqmPlayer.getParent());
+        java.nio.file.Files.write(hqmPlayer,
+                "{\"completedQuests\":[\"hqm-q1\"]}".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+        String allOut = com.justenoughagents.agent.QuestBookReader.inspectCompletedQuests(
+                gameDir, worldDir, normUuid, "", "completed", 25);
+        assertTrue("Forge usernamecache.json must resolve username: " + allOut,
+                allOut.contains("Better Questing Progress: ForgeUser [" + normUuid + "]"));
+        assertTrue("questID:3=7 must match questIDHigh=0,questIDLow=7: " + allOut,
+                allOut.contains("[#7] Coke Oven (Chapter: Stone Age)"));
+        assertFalse("Must never leak #2:10: " + allOut, allOut.contains("#2:10"));
+        assertTrue("FTB Quests 1.12.2 name and title/chapter must resolve: " + allOut,
+                allOut.contains("FTB Quests Progress: FtbHero") && allOut.contains("Punch a Tree (Chapter: Getting Started)"));
+        assertTrue("HQM 1.12.2 title/chapter/item must resolve: " + allOut,
+                allOut.contains("First Furnace (Chapter: HQM Intro) [minecraft:furnace]"));
+
+        String ftbSearch = com.justenoughagents.agent.QuestBookReader.searchQuests(gameDir, "punch a tree", 10);
+        assertTrue(ftbSearch.contains("Getting Started") && ftbSearch.contains("minecraft:log"));
+        String hqmSearch = com.justenoughagents.agent.QuestBookReader.searchQuests(gameDir, "first furnace", 10);
+        assertTrue(hqmSearch.contains("HQM Intro") && hqmSearch.contains("minecraft:furnace"));
+
+        // 4. Unmatched UUID with known name (live hint + nested ftbteams properties/extra display_name) never returns bare UUID
+        String missingUuid = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+        String missingNorm = "aaaaaaaabbbbccccddddeeeeeeeeeeee";
+        String unmatchedHint = com.justenoughagents.agent.QuestBookReader.inspectCompletedQuests(
+                gameDir, worldDir, missingNorm, "", "completed", 25, "MissingPlayer");
+        assertTrue("Unmatched UUID with live hint must display username: " + unmatchedHint,
+                unmatchedHint.contains("MissingPlayer [" + missingNorm + "]"));
+
+        Path ftbTeamFile = worldDir.resolve("ftbteams").resolve("player").resolve(missingUuid + ".snbt");
+        java.nio.file.Files.createDirectories(ftbTeamFile.getParent());
+        java.nio.file.Files.write(ftbTeamFile,
+                ("{ id: \"" + missingUuid + "\", properties: { \"ftbteams:display_name\": \"NestedTeamHero\" } }")
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        String unmatchedTeam = com.justenoughagents.agent.QuestBookReader.inspectCompletedQuests(
+                gameDir, worldDir, missingNorm, "", "completed", 25);
+        assertTrue("Unmatched UUID with nested ftbteams properties display_name must display username: " + unmatchedTeam,
+                unmatchedTeam.contains("NestedTeamHero [" + missingNorm + "]"));
+        String extraTeamUuid = "bbbbbbbb-cccc-dddd-eeee-ffffffffffff";
+        String extraTeamNorm = "bbbbbbbbccccddddeeeeffffffffffff";
+        Path ftbTeamExtra = worldDir.resolve("ftbteams").resolve("player").resolve(extraTeamUuid + ".snbt");
+        java.nio.file.Files.write(ftbTeamExtra,
+                ("{ id: \"" + extraTeamUuid + "\", extra: { \"ftbteams:display_name\": \"ExtraTeamHero\" } }")
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        String unmatchedExtra = com.justenoughagents.agent.QuestBookReader.inspectCompletedQuests(
+                gameDir, worldDir, extraTeamNorm, "", "completed", 25);
+        assertTrue("Unmatched UUID with nested ftbteams extra display_name must display username: " + unmatchedExtra,
+                unmatchedExtra.contains("ExtraTeamHero [" + extraTeamNorm + "]"));
+    }
+
+    @Test
+    public void testGregTechQuestItemsPreserveMetaCountAndNbt() throws Exception {
+        Path gameDir = tempFolder.newFolder("gt_1122_quest_nbt").toPath();
+        Path worldDir = gameDir.resolve("saves").resolve("GTCEuWorld");
+        String uuid = "33333333-4444-5555-6666-777777777777";
+        String normUuid = "33333333444455556666777777777777";
+
+        // 1. Better Questing quest with GT MetaItem @127 x4, @0{Configuration=2}, GT addon fluid cell @500, wildcard @*, and requiredFluids
+        Path bqDef = gameDir.resolve("config").resolve("betterquesting").resolve("DefaultQuests.json");
+        java.nio.file.Files.createDirectories(bqDef.getParent());
+        String defJson = "{\n"
+                + "  \"questDatabase:9\": {\n"
+                + "    \"0:10\": {\n"
+                + "      \"questID:3\": 101,\n"
+                + "      \"properties:10\": { \"betterquesting:10\": { \"name:8\": \"GT Chemistry Setup\", \"desc:8\": \"Prepare circuits and acid cells.\" } },\n"
+                + "      \"tasks:9\": {\n"
+                + "        \"0:10\": {\n"
+                + "          \"requiredItems:9\": {\n"
+                + "            \"0:10\": { \"id:8\": \"gregtech:meta_item_1\", \"Damage:2\": 127, \"Count:3\": 4 },\n"
+                + "            \"1:10\": { \"id:8\": \"gregtech:meta_item_1\", \"Damage:2\": 0, \"Count:1\": 1, \"tag:10\": { \"Configuration:3\": 2 } },\n"
+                + "            \"2:10\": { \"id:8\": \"gtadditions:ga_meta_item\", \"Damage:2\": 500, \"Count:3\": 2,\n"
+                + "                        \"tag:10\": { \"Fluid:10\": { \"FluidName:8\": \"sulfuric_acid\", \"Amount:3\": 1000 },\n"
+                + "                                    \"display:10\": { \"Name:8\": \"Sulfuric Acid Cell\" } } },\n"
+                + "            \"3:10\": { \"id:8\": \"gregtech:meta_item_1\", \"Damage:2\": 32767, \"Count:3\": 1 }\n"
+                + "          },\n"
+                + "          \"requiredFluids:9\": {\n"
+                + "            \"0:10\": { \"FluidName:8\": \"sulfuric_acid\", \"Amount:3\": 1000 }\n"
+                + "          }\n"
+                + "        }\n"
+                + "      }\n"
+                + "    }\n"
+                + "  }\n"
+                + "}";
+        java.nio.file.Files.write(bqDef, defJson.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+        Path bqProg = worldDir.resolve("betterquesting").resolve("QuestProgress.json");
+        java.nio.file.Files.createDirectories(bqProg.getParent());
+        java.nio.file.Files.write(bqProg,
+                ("{\"questProgress:9\":{\"0:10\":{\"questID:3\":101,\"completed:9\":{\"0:10\":{\"uuid:8\":\"" + uuid + "\"}}}}}")
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        java.nio.file.Files.write(worldDir.resolve("betterquesting").resolve("NameCache.json"),
+                ("{\"nameCache:9\":{\"0:10\":{\"uuid:8\":\"" + uuid + "\",\"name:8\":\"GregPlayer\"}}}")
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+        String progOut = com.justenoughagents.agent.QuestBookReader.inspectCompletedQuests(
+                gameDir, worldDir, normUuid, "", "completed", 25);
+        assertTrue("Must preserve @127 x4: " + progOut, progOut.contains("gregtech:meta_item_1@127 x4"));
+        assertTrue("Must preserve GT @0 and Configuration NBT: " + progOut, progOut.contains("gregtech:meta_item_1@0{Configuration=2}"));
+        assertTrue("Must preserve GT addon @500, Fluid NBT, count, and display.Name: " + progOut,
+                progOut.contains("gtadditions:ga_meta_item@500{Fluid={Amount=1000,FluidName=\"sulfuric_acid\"},display={Name=\"Sulfuric Acid Cell\"}} x2"));
+        assertTrue("Must render GT wildcard Damage=32767 as @*: " + progOut, progOut.contains("gregtech:meta_item_1@*"));
+        assertTrue("Must include requiredFluids entry: " + progOut, progOut.contains("fluid:sulfuric_acid 1000mB"));
+
+        // Query filtering by NBT tag works
+        String cfgHit = com.justenoughagents.agent.QuestBookReader.inspectCompletedQuests(
+                gameDir, worldDir, "GregPlayer", "Configuration=2", "completed", 25);
+        assertTrue("Query by NBT tag must match quest: " + cfgHit, cfgHit.contains("GT Chemistry Setup"));
+
+        String searchOut = com.justenoughagents.agent.QuestBookReader.searchQuests(gameDir, "sulfuric_acid", 10);
+        assertTrue("searchQuests must match and display GT NBT quest item: " + searchOut,
+                searchOut.contains("GT Chemistry Setup") && searchOut.contains("gtadditions:ga_meta_item@500"));
+
+        // 2. FTB Quests 1.12.2 inline GT addon item object with Damage, Count, and tag
+        Path ftbCh = gameDir.resolve("config").resolve("ftbquests").resolve("normal").resolve("chapters").resolve("gt_ch.snbt");
+        java.nio.file.Files.createDirectories(ftbCh.getParent());
+        String ftbSnbt = "{ title: \"GTQT Age\", quests: [ { id: \"deadbeef\", title: \"Configure Circuit\", "
+                + "tasks: [ { uid: \"1\", type: \"item\", item: { id: \"gtqtcore:meta_item\", Damage: 42s, Count: 3b, tag: { Configuration: 5 } } } ] } ] }";
+        java.nio.file.Files.write(ftbCh, ftbSnbt.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        String ftbSearch = com.justenoughagents.agent.QuestBookReader.searchQuests(gameDir, "configure circuit", 10);
+        assertTrue("FTB Quests 1.12.2 must preserve GT addon @meta, NBT, and count: " + ftbSearch,
+                ftbSearch.contains("gtqtcore:meta_item@42{Configuration:5} x3"));
+
+        // 3. HQM 1.12.2 GT item with damage, amount, and nbt
+        Path hqmSet = gameDir.resolve("config").resolve("hqm").resolve("default").resolve("sets").resolve("gt_hqm.json");
+        java.nio.file.Files.createDirectories(hqmSet.getParent());
+        String hqmJson = "{\"name\":\"GT Tools\",\"quests\":[{\"uuid\":\"hqm-gt-1\",\"name\":\"Steel Wrench\","
+                + "\"tasks\":[{\"items\":[{\"required\":2,\"item\":{\"id\":\"gregtech:meta_tool\",\"damage\":12,\"nbt\":{\"GT.Tool\":{\"Material\":\"steel\"}}}}]}]}]}";
+        java.nio.file.Files.write(hqmSet, hqmJson.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        String hqmSearch = com.justenoughagents.agent.QuestBookReader.searchQuests(gameDir, "steel wrench", 10);
+        assertTrue("HQM must preserve GT @meta, NBT, and count: " + hqmSearch,
+                hqmSearch.contains("gregtech:meta_tool@12{GT.Tool={Material=\"steel\"}} x2"));
+    }
+
+    @Test
+    public void testGregTechNbtKeysWildcardSafetyAndCraftingTreeIsolation() {
+        // 1. Addon detection
+        assertTrue(com.justenoughagents.compat.GregTechMetaItemSupport.isGregTechOrAddonId("gregtech:meta_item_1@127"));
+        assertTrue(com.justenoughagents.compat.GregTechMetaItemSupport.isGregTechOrAddonId("gtadditions:ga_meta_item@32001"));
+        assertTrue(com.justenoughagents.compat.GregTechMetaItemSupport.isGregTechOrAddonId("gcym:large_multiblock_casing@0"));
+        assertTrue(com.justenoughagents.compat.GregTechMetaItemSupport.isGregTechOrAddonId("gtqtcore:meta_item@4"));
+        assertTrue(com.justenoughagents.compat.GregTechMetaItemSupport.isGregTechOrAddonId("gtfo:gtfo_meta_item@1"));
+        assertTrue(com.justenoughagents.compat.GregTechMetaItemSupport.isGregTechOrAddonId("nomilabs:meta_item@12"));
+        assertTrue(com.justenoughagents.compat.GregTechMetaItemSupport.isGregTechOrAddonId("susy:meta_item@5"));
+        assertFalse(com.justenoughagents.compat.GregTechMetaItemSupport.isGregTechOrAddonId("minecraft:iron_ingot"));
+
+        // 2. Serialized ItemStack NBT key extraction (exact ItemStack.writeToNBT format)
+        net.minecraft.nbt.NBTTagCompound cfg1 = new net.minecraft.nbt.NBTTagCompound();
+        cfg1.setString("id", "gregtech:meta_item_1");
+        cfg1.setShort("Damage", (short) 461);
+        net.minecraft.nbt.NBTTagCompound cfg1Tag = new net.minecraft.nbt.NBTTagCompound();
+        cfg1Tag.setInteger("Configuration", 1);
+        cfg1.setTag("tag", cfg1Tag);
+
+        net.minecraft.nbt.NBTTagCompound cfg2 = new net.minecraft.nbt.NBTTagCompound();
+        cfg2.setString("id", "gregtech:meta_item_1");
+        cfg2.setShort("Damage", (short) 461);
+        net.minecraft.nbt.NBTTagCompound cfg2Tag = new net.minecraft.nbt.NBTTagCompound();
+        cfg2Tag.setInteger("Configuration", 2);
+        cfg2.setTag("tag", cfg2Tag);
+
+        String kCfg1 = com.justenoughagents.compat.GregTechMetaItemSupport.itemKeyFromNbt(cfg1);
+        String kCfg2 = com.justenoughagents.compat.GregTechMetaItemSupport.itemKeyFromNbt(cfg2);
+        assertEquals("gregtech:meta_item_1@461{Configuration=1}", kCfg1);
+        assertEquals("gregtech:meta_item_1@461{Configuration=2}", kCfg2);
+        assertFalse("Same registry ID + meta with different Configuration NBT must not collide", kCfg1.equals(kCfg2));
+
+        // JSON formatting produces byte-for-byte identical key as NBTTagCompound
+        com.google.gson.JsonObject cfg2Json = new com.google.gson.JsonParser()
+                .parse("{\"Configuration:3\":2}").getAsJsonObject();
+        assertEquals(kCfg2, com.justenoughagents.compat.GregTechMetaItemSupport.formatItemKeyFromJson(
+                "gregtech:meta_item_1", 461, cfg2Json));
+
+        // Volatile wear/charge stripped while material identity is preserved
+        net.minecraft.nbt.NBTTagCompound steelFresh = new net.minecraft.nbt.NBTTagCompound();
+        steelFresh.setString("id", "gregtech:meta_tool");
+        steelFresh.setShort("Damage", (short) 12);
+        net.minecraft.nbt.NBTTagCompound stFreshTag = new net.minecraft.nbt.NBTTagCompound();
+        net.minecraft.nbt.NBTTagCompound stFreshTool = new net.minecraft.nbt.NBTTagCompound();
+        stFreshTool.setString("Material", "steel");
+        stFreshTool.setInteger("Damage", 0);
+        stFreshTag.setTag("GT.Tool", stFreshTool);
+        steelFresh.setTag("tag", stFreshTag);
+
+        net.minecraft.nbt.NBTTagCompound steelWornCharged = new net.minecraft.nbt.NBTTagCompound();
+        steelWornCharged.setString("id", "gregtech:meta_tool");
+        steelWornCharged.setShort("Damage", (short) 12);
+        net.minecraft.nbt.NBTTagCompound stWornTag = new net.minecraft.nbt.NBTTagCompound();
+        net.minecraft.nbt.NBTTagCompound stWornTool = new net.minecraft.nbt.NBTTagCompound();
+        stWornTool.setString("Material", "steel");
+        stWornTool.setInteger("Damage", 88);
+        stWornTag.setTag("GT.Tool", stWornTool);
+        stWornTag.setLong("Charge", 9000L);
+        steelWornCharged.setTag("tag", stWornTag);
+
+        net.minecraft.nbt.NBTTagCompound bronzeTool = new net.minecraft.nbt.NBTTagCompound();
+        bronzeTool.setString("id", "gregtech:meta_tool");
+        bronzeTool.setShort("Damage", (short) 12);
+        net.minecraft.nbt.NBTTagCompound brTag = new net.minecraft.nbt.NBTTagCompound();
+        net.minecraft.nbt.NBTTagCompound brTool = new net.minecraft.nbt.NBTTagCompound();
+        brTool.setString("Material", "bronze");
+        brTag.setTag("GT.Tool", brTool);
+        bronzeTool.setTag("tag", brTag);
+
+        String kSteelFresh = com.justenoughagents.compat.GregTechMetaItemSupport.itemKeyFromNbt(steelFresh);
+        String kSteelWorn = com.justenoughagents.compat.GregTechMetaItemSupport.itemKeyFromNbt(steelWornCharged);
+        String kBronze = com.justenoughagents.compat.GregTechMetaItemSupport.itemKeyFromNbt(bronzeTool);
+        assertEquals("Worn/charged GT tool must keep same identity key as fresh tool", kSteelFresh, kSteelWorn);
+        assertFalse("Steel and bronze GT tools sharing id@12 must not collide", kSteelFresh.equals(kBronze));
+
+        // GT addon Fluid NBT distinction
+        net.minecraft.nbt.NBTTagCompound oxyNbt = new net.minecraft.nbt.NBTTagCompound();
+        oxyNbt.setString("id", "gtadditions:ga_meta_item");
+        oxyNbt.setShort("Damage", (short) 10);
+        net.minecraft.nbt.NBTTagCompound oxyTag = new net.minecraft.nbt.NBTTagCompound();
+        net.minecraft.nbt.NBTTagCompound oxyFluid = new net.minecraft.nbt.NBTTagCompound();
+        oxyFluid.setString("FluidName", "oxygen");
+        oxyFluid.setInteger("Amount", 1000);
+        oxyTag.setTag("Fluid", oxyFluid);
+        oxyNbt.setTag("tag", oxyTag);
+
+        net.minecraft.nbt.NBTTagCompound nitNbt = new net.minecraft.nbt.NBTTagCompound();
+        nitNbt.setString("id", "gtadditions:ga_meta_item");
+        nitNbt.setShort("Damage", (short) 10);
+        net.minecraft.nbt.NBTTagCompound nitTag = new net.minecraft.nbt.NBTTagCompound();
+        net.minecraft.nbt.NBTTagCompound nitFluid = new net.minecraft.nbt.NBTTagCompound();
+        nitFluid.setString("FluidName", "nitrogen");
+        nitFluid.setInteger("Amount", 1000);
+        nitTag.setTag("Fluid", nitFluid);
+        nitNbt.setTag("tag", nitTag);
+
+        String kOxy = com.justenoughagents.compat.GregTechMetaItemSupport.itemKeyFromNbt(oxyNbt);
+        String kNit = com.justenoughagents.compat.GregTechMetaItemSupport.itemKeyFromNbt(nitNbt);
+        assertFalse("Oxygen and Nitrogen cells sharing id@10 must not collide", kOxy.equals(kNit));
+
+        // 3. Wildcard safety & parseItemKey / normalizeQueryToItemKey preserving @* and {nbt}
+        net.minecraft.nbt.NBTTagCompound meta0 = new net.minecraft.nbt.NBTTagCompound();
+        meta0.setString("id", "gregtech:meta_item_1");
+        meta0.setShort("Damage", (short) 0);
+        net.minecraft.nbt.NBTTagCompound wildcard = new net.minecraft.nbt.NBTTagCompound();
+        wildcard.setString("id", "gregtech:meta_item_1");
+        wildcard.setShort("Damage", (short) net.minecraftforge.oredict.OreDictionary.WILDCARD_VALUE);
+        String kMeta0 = com.justenoughagents.compat.GregTechMetaItemSupport.itemKeyFromNbt(meta0);
+        String kWild = com.justenoughagents.compat.GregTechMetaItemSupport.itemKeyFromNbt(wildcard);
+        assertEquals("gregtech:meta_item_1@0", kMeta0);
+        assertEquals("gregtech:meta_item_1@*", kWild);
+        assertFalse("Wildcard GT key must not collapse into meta 0", kMeta0.equals(kWild));
+
+        assertEquals("gregtech:meta_item_1@461{Configuration=2}",
+                com.justenoughagents.compat.GregTechMetaItemSupport.normalizeQueryToItemKey("gregtech:meta_item_1:461{Configuration=2}"));
+        assertEquals("gregtech:meta_item_1@*",
+                com.justenoughagents.compat.GregTechMetaItemSupport.normalizeQueryToItemKey("gregtech:meta_item_1@*"));
+        com.justenoughagents.compat.GregTechMetaItemSupport.ParsedItemKey parsed =
+                com.justenoughagents.compat.GregTechMetaItemSupport.parseItemKey(kCfg2);
+        assertEquals("gregtech:meta_item_1", parsed.registryName());
+        assertEquals(461, parsed.meta());
+        assertTrue(parsed.hasNbt());
+        assertEquals("{Configuration=2}", parsed.nbtKey());
+
+        // 4. CraftingTreeSolver isolates GT/addon NBT keys across recursion, storage subtraction, cycle guard, and ASCII output
+        final Map<String, List<RecipeData.RecipeEntry>> db = new HashMap<String, List<RecipeData.RecipeEntry>>();
+        db.put(kCfg2, Collections.singletonList(new RecipeData.RecipeEntry(
+                "gregtech:configure_2", kCfg2, 1,
+                RecipeData.RecipeCategory.CRAFTING, "GT config",
+                Arrays.asList(
+                        new RecipeData.IngredientSlot(Collections.singletonList(kCfg1), 1, "Circuit Cfg 1"),
+                        new RecipeData.IngredientSlot(Collections.singletonList(kOxy), 3, "Oxygen Cell")
+                )
+        )));
+        RecipeData.RecipeSource src = new RecipeData.RecipeSource() {
+            @Override public List<RecipeData.RecipeEntry> findRecipesForOutput(String id) {
+                List<RecipeData.RecipeEntry> l = db.get(id);
+                return l == null ? Collections.<RecipeData.RecipeEntry>emptyList() : l;
+            }
+            @Override public String resolveDisplayName(String id) {
+                if (kCfg2.equals(id)) return "Programmed Circuit";
+                if (kCfg1.equals(id)) return "Programmed Circuit";
+                if (kOxy.equals(id)) return "Oxygen Cell";
+                return id;
+            }
+        };
+        Map<String, Long> storage = new HashMap<String, Long>();
+        storage.put(kCfg1, 1L);
+        storage.put(kNit, 64L); // wrong fluid sharing same id@10 — must NOT satisfy Oxygen!
+        storage.put(kOxy, 1L);  // only 1 oxygen available -> missing 2!
+
+        CraftingTreeSolver solver = new CraftingTreeSolver(src);
+        CraftingTreeResult res = solver.solve(kCfg2, 1, storage, null);
+        assertFalse("Converting Cfg 1 -> Cfg 2 must not be flagged as a cycle", res.getRoot().cycleDetected());
+        boolean foundOxyLine = false;
+        for (CraftingTreeResult.RawMaterialLine line : res.getRawMaterials()) {
+            if (kOxy.equals(line.itemId())) {
+                foundOxyLine = true;
+                assertEquals(3L, line.totalRequired());
+                assertEquals(1L, line.availableInStorage());
+                assertEquals("Nitrogen cell must not subtract from Oxygen cell", 2L, line.missing());
+            }
+        }
+        assertTrue("Oxygen Cell raw material line must exist with full NBT key", foundOxyLine);
+        String ascii = res.toAsciiSummary();
+        assertTrue("Tree output must preserve full NBT key on nodes: " + ascii, ascii.contains(kCfg2));
+        assertTrue("Tree output must preserve Oxygen NBT key: " + ascii, ascii.contains(kOxy));
+
+        // 5. Defense-in-depth strict GT key matching rejects bare, wildcard, wrong-meta, and wrong-NBT recipes
+        assertTrue(com.justenoughagents.compat.GregTechMetaItemSupport.keysMatchForGt(kCfg2, kCfg2));
+        assertFalse(com.justenoughagents.compat.GregTechMetaItemSupport.keysMatchForGt(kCfg2, "gregtech:meta_item_1"));
+        assertFalse(com.justenoughagents.compat.GregTechMetaItemSupport.keysMatchForGt(kCfg2, kWild));
+        assertFalse(com.justenoughagents.compat.GregTechMetaItemSupport.keysMatchForGt(kCfg2, kCfg1));
+        assertFalse(com.justenoughagents.compat.GregTechMetaItemSupport.keysMatchForGt(kOxy, kNit));
+
+        // Custom RecipeSource returning mismatched bare/wildcard/wrong-NBT recipes must be rejected by CraftingTreeSolver
+        final RecipeData.RecipeEntry badBare = new RecipeData.RecipeEntry(
+                "gregtech:bad_bare", "gregtech:meta_item_1", 1, RecipeData.RecipeCategory.CRAFTING, "bad",
+                Collections.singletonList(new RecipeData.IngredientSlot(Collections.singletonList("minecraft:dirt"), 99, "Dirt")));
+        final RecipeData.RecipeEntry badWild = new RecipeData.RecipeEntry(
+                "gregtech:bad_wild", kWild, 1, RecipeData.RecipeCategory.CRAFTING, "bad",
+                Collections.singletonList(new RecipeData.IngredientSlot(Collections.singletonList("minecraft:sand"), 99, "Sand")));
+        final RecipeData.RecipeEntry badWrongNbt = new RecipeData.RecipeEntry(
+                "gregtech:bad_nbt", kCfg1, 1, RecipeData.RecipeCategory.CRAFTING, "bad",
+                Collections.singletonList(new RecipeData.IngredientSlot(Collections.singletonList("minecraft:cobblestone"), 99, "Cobble")));
+        CraftingTreeSolver strictSolver = new CraftingTreeSolver(new RecipeData.RecipeSource() {
+            @Override public List<RecipeData.RecipeEntry> findRecipesForOutput(String id) {
+                return Arrays.asList(badBare, badWild, badWrongNbt);
+            }
+            @Override public String resolveDisplayName(String id) { return id; }
+        });
+        CraftingTreeResult strictRes = strictSolver.solve(kCfg2, 1, Collections.<String, Long>emptyMap(), null);
+        assertTrue("Mismatched GT recipes must be rejected leaving target as raw leaf",
+                strictRes.getRoot().children().isEmpty() && "raw".equals(strictRes.getRoot().recipeType()));
+    }
 }

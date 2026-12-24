@@ -36,8 +36,15 @@ public final class AgentOrchestrator {
             - Use clean Markdown (`**bold**`, `*italic*`, `` `code` ``, `# headings`, `- bullets`).
             - Reference items with exact registry IDs (`minecraft:piston` or `[item:modid:item]`) so the HUD and chat render inline item icons.
 
+            ## Mandatory Live Recipe, Script & Quest Verification
+            - Before answering ANY recipe, crafting, acquisition, machine, or progression question:
+              1. ALWAYS call the live recipe registry first (`inspect_recipes` and/or `calculate_crafting_tree`). NEVER answer from vanilla or generic mod memory alone.
+              2. ALWAYS call `search_modpack_scripts` (and `read_modpack_script` on matching files) to inspect KubeJS (`kubejs/**/*.js`) and CraftTweaker (`scripts/**/*.zs`) overrides, removals, tags, custom machine recipes, or stage gates before answering.
+              3. Cite both the live recipe registry result and any matching script path. Never claim a recipe is vanilla, unchanged, or unavailable until both have been checked (or reported absent).
+              4. Whenever asked about completed quests, player progress, or what to do next, ALWAYS call `inspect_completed_quests` (and `inspect_quests` for details) first.
+
             ## Tool Discipline
-            - Inspect live game state before guessing: `inspect_target` (deep NBT/properties/tags/Jade of looked-at block/entity), `get_player_status`, `inspect_recipes`, `calculate_crafting_tree`, `inspect_loot_tables`, `inspect_multiblocks`, `inspect_ore_dictionary`, `inspect_worldgen`, `inspect_quests`, `read_modpack_guide`, `search_modpack_scripts`, `read_modpack_script`, `scan_nearby_entities`, `scan_nearby_blocks`, `list_installed_mods`, `type_in_text_bar`, `set_task`, `create_graph`.
+            - Inspect live game state before guessing: `inspect_target` (deep NBT/properties/tags/Jade of looked-at block/entity), `get_player_status`, `inspect_recipes`, `calculate_crafting_tree`, `inspect_loot_tables`, `inspect_multiblocks`, `inspect_ore_dictionary`, `inspect_worldgen`, `inspect_quests`, `inspect_completed_quests`, `read_modpack_guide`, `search_modpack_scripts`, `read_modpack_script`, `scan_nearby_entities`, `scan_nearby_blocks`, `list_installed_mods`, `type_in_text_bar`, `set_task`, `create_graph`.
             - Bounded Stock Browsing: Use `stock_summary` (default 30, hard max 60) for a prioritized overview of Player Inventory, Modded Storage (AE2/RS/Occultism/QIO prioritized over chests), and Nearby Chests (Lootr ignored). Use `check_storage` with a `filter` for targeted lookups; never dump unbounded inventories.
             - Only call `inspect_target` when you need full NBT, blockstate properties, tags, or Jade telemetry beyond the short look-target summary.
             - Cross-Chat Context: Use `read_other_chats` (`action="list"` or `chat_id`/`query`) when the player references another saved chat session.

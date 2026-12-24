@@ -41,4 +41,32 @@ class JeaApiKeyStoreTest {
         assertFalse(rawAfterClear.contains("openai_api_key"));
         assertTrue(rawAfterClear.contains("gemini_api_key=AIza-test-secret-123"));
     }
+
+    @Test
+    void storesServerApiKeysInDedicatedFileSeparateFromClientAndDetectsLegacyToml(@TempDir Path tempGameDir) throws Exception {
+        assertEquals("jeaServerApi_PRIVITE_DO_NOT_SHARE", JeaApiKeyStore.SERVER_FILE_NAME);
+        Path clientFile = tempGameDir.resolve(JeaApiKeyStore.FILE_NAME);
+        Path serverFile = tempGameDir.resolve(JeaApiKeyStore.SERVER_FILE_NAME);
+
+        JeaApiKeyStore.ensureServerFileExists(serverFile);
+        assertTrue(Files.isRegularFile(serverFile));
+        assertTrue(Files.readString(serverFile, StandardCharsets.UTF_8).contains("PRIVATE SERVER API KEYS"));
+
+        JeaApiKeyStore.setApiKey(clientFile, LlmProviderType.OPENAI, "sk-client-111");
+        JeaApiKeyStore.setServerApiKey(serverFile, LlmProviderType.OPENAI, "sk-server-222");
+        assertEquals("sk-client-111", JeaApiKeyStore.getApiKey(clientFile, LlmProviderType.OPENAI));
+        assertEquals("sk-server-222", JeaApiKeyStore.getServerApiKey(serverFile, LlmProviderType.OPENAI));
+
+        // Legacy server TOML detection
+        Path legacyToml = tempGameDir.resolve("world/serverconfig/justenoughagents-server.toml");
+        Files.createDirectories(legacyToml.getParent());
+        Files.writeString(legacyToml, "[serverAgent]\nserverApiKey = \"sk-old-leaked\"\n");
+        assertTrue(JeaApiKeyStore.legacyConfigContainsServerApiKey(legacyToml));
+
+        Files.writeString(legacyToml, "[serverAgent]\nserverApiKey = \"\"\n");
+        assertFalse(JeaApiKeyStore.legacyConfigContainsServerApiKey(legacyToml));
+
+        // Verify JeaServerConfig no longer exposes a SERVER_API_KEY field in TOML spec
+        assertThrows(NoSuchFieldException.class, () -> JeaServerConfig.class.getField("SERVER_API_KEY"));
+    }
 }

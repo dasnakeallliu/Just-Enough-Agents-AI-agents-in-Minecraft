@@ -570,7 +570,13 @@ public final class ClientSessionState {
                 JeaApiKeyStore.getMcpServerAuthToken(),
                 () -> JeaToolRegistry.buildDefaultTools(
                         () -> TargetInspector.inspectPlayerLook(mc.thePlayer, JeaConfig.inspectReach, true),
-                        () -> mc.thePlayer, JeaConfig.storageScanRadius, JeaConfig.maxCommandBatch),
+                        () -> mc.thePlayer,
+                        () -> {
+                            if (!mc.isSingleplayer()) return null;
+                            java.io.File wd = net.minecraftforge.common.DimensionManager.getCurrentSaveRootDirectory();
+                            return wd != null ? wd.toPath() : null;
+                        },
+                        JeaConfig.storageScanRadius, JeaConfig.maxCommandBatch),
                 callable -> {
                     final CompletableFuture<String> f = new CompletableFuture<String>();
                     JeaNetwork.runOnClientThread(() -> {
@@ -645,7 +651,13 @@ public final class ClientSessionState {
         final Minecraft mc = Minecraft.getMinecraft();
         final List<AgentTool> tools = JeaToolRegistry.buildDefaultTools(
                 () -> optionalTarget != null ? optionalTarget : TargetInspector.inspectPlayerLook(mc.thePlayer, JeaConfig.inspectReach, true),
-                () -> mc.thePlayer, JeaConfig.storageScanRadius, JeaConfig.maxCommandBatch);
+                () -> mc.thePlayer,
+                () -> {
+                    if (!mc.isSingleplayer()) return null;
+                    java.io.File wd = net.minecraftforge.common.DimensionManager.getCurrentSaveRootDirectory();
+                    return wd != null ? wd.toPath() : null;
+                },
+                JeaConfig.storageScanRadius, JeaConfig.maxCommandBatch);
         final LlmModels.LlmConfig config = buildClientLlmConfig();
         final int maxContextTokens = ContextTokenTracker.maxContextTokens(config.providerType(), config.model());
         final AtomicReference<String> thinkingRef = new AtomicReference<String>("");

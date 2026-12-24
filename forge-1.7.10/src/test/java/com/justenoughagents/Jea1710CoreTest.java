@@ -801,4 +801,451 @@ public class Jea1710CoreTest {
             JeaConfig.hudShowGraphWindow = prevHudGraph;
         }
     }
+
+    @Test
+    public void testCompletedQuestsAndMandatorySystemPrompt() throws Exception {
+        java.io.File gameDir = tempFolder.newFolder("mc1710_completed_quests");
+        java.io.File worldDir = new java.io.File(gameDir, "saves/GTNH");
+        java.io.File bqDef = new java.io.File(gameDir, "config/betterquesting/DefaultQuests.json");
+        bqDef.getParentFile().mkdirs();
+        String defJson = "{"
+                + "\"questDatabase:9\":{\"0:10\":{\"questID:3\":42,"
+                + "\"properties:10\":{\"betterquesting:10\":{\"name:8\":\"Steam Age\",\"desc:8\":\"Craft a boiler.\"}},"
+                + "\"tasks:9\":{\"0:10\":{\"requiredItems:9\":{\"0:10\":{\"id:8\":\"gregtech:gt.blockmachines\"}}}}}}}";
+        java.nio.file.Files.write(bqDef.toPath(), defJson.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+        String uuid = "11111111-2222-3333-4444-555555555555";
+        java.nio.file.Files.write(new java.io.File(gameDir, "usercache.json").toPath(),
+                ("[{\"name\":\"Steve\",\"uuid\":\"" + uuid + "\"}]").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+        java.io.File bqProg = new java.io.File(worldDir, "betterquesting/QuestProgress.json");
+        bqProg.getParentFile().mkdirs();
+        String progJson = "{\"questProgress:9\":{\"0:10\":{\"questID:3\":42,"
+                + "\"completed:9\":{\"0:10\":{\"uuid:8\":\"" + uuid + "\",\"timestamp:4\":1700000000}}}}}";
+        java.nio.file.Files.write(bqProg.toPath(), progJson.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+        String out = QuestBookReader.inspectCompletedQuests(gameDir.toPath(), worldDir.toPath(), "Steve", "", "all", 25);
+        assertTrue(out.contains("Steam Age"));
+        assertTrue(out.contains("Completed: 1 / 1"));
+        assertTrue(QuestBookReader.inspectCompletedQuests(gameDir.toPath(), worldDir.toPath(), "../x", "", "completed", 10).contains("invalid player"));
+        assertTrue(QuestBookReader.inspectCompletedQuests(gameDir.toPath(), null, "Steve", "", "completed", 10).contains("unavailable"));
+
+        String prompt = AgentOrchestrator.DEFAULT_SYSTEM_PROMPT;
+        assertTrue(prompt.contains("inspect_recipes"));
+        assertTrue(prompt.contains("inspect_crafttweaker_scripts"));
+        assertTrue(prompt.contains("inspect_completed_quests"));
+
+        List<AgentTool> tools = JeaToolRegistry.buildDefaultTools(null, null, 16, 25);
+        boolean found = false;
+        for (AgentTool t : tools) {
+            if ("inspect_completed_quests".equals(t.definition().name())) {
+                found = true;
+                break;
+            }
+        }
+        assertTrue("inspect_completed_quests tool must be registered", found);
+    }
+
+    @Test
+    public void testGtnhBquSplitQuestsNameCacheLangAndNbtKey210() throws Exception {
+        java.io.File gameDir = tempFolder.newFolder("mc1710_gtnh_bqu");
+        java.io.File worldDir = new java.io.File(gameDir, "saves/GTNH_World");
+
+        // 1. Two quests using GTNH questIDHigh:4 + questIDLow:4 (no questID:3)
+        long h1 = 0x1122334455667788L;
+        long l1 = 0x0102030405060708L;
+        java.util.UUID q1Uuid = new java.util.UUID(h1, l1);
+        String q1B64Url = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(
+                java.nio.ByteBuffer.allocate(16).putLong(h1).putLong(l1).array());
+
+        long h2 = 0L;
+        long l2 = 42L;
+        java.util.UUID q2Uuid = new java.util.UUID(h2, l2);
+        String q2B64Url = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(
+                java.nio.ByteBuffer.allocate(16).putLong(h2).putLong(l2).array());
+
+        // Split GTNH DefaultQuests/Quests/** using questIDHigh/Low + .lang key
+        java.io.File q1File = new java.io.File(gameDir,
+                "config/betterquesting/DefaultQuests/Quests/Tier0StoneAge-" + q2B64Url + "/BronzeBoiler-" + q1B64Url + ".json");
+        q1File.getParentFile().mkdirs();
+        String q1Json = "{"
+                + "\"questIDHigh:4\":" + h1 + ",\"questIDLow:4\":" + l1 + ","
+                + "\"properties:10\":{\"betterquesting:10\":{\"name:8\":\"betterquesting.quest." + q1B64Url + ".name\",\"desc:8\":\"gtnh.quest." + q1B64Url + ".desc\"}},"
+                + "\"tasks:9\":{\"0:10\":{\"requiredItems:9\":{\"0:10\":{\"id:8\":\"gregtech:gt.blockmachines\",\"Damage:2\":100,\"Count:3\":1}}}}}";
+        java.nio.file.Files.write(q1File.toPath(), q1Json.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+        // Second quest using questID:8 (base64 URL-safe) and inline name
+        java.io.File q2File = new java.io.File(gameDir,
+                "config/betterquesting/DefaultQuests/Quests/Tier0StoneAge-" + q2B64Url + "/PrimitiveAlloy.json");
+        String q2Json = "{"
+                + "\"questID:8\":\"" + q2B64Url + "\","
+                + "\"properties:10\":{\"betterquesting:10\":{\"name:8\":\"§6Primitive Alloy Smelter\",\"desc:8\":\"Smelt bronze ingots.\"}}"
+                + "}";
+        java.nio.file.Files.write(q2File.toPath(), q2Json.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+        // QuestLines mapping: (a) embedded quests:9 for q1, AND (b) sibling entry JSON for q2 without properties:10
+        java.io.File qlFile = new java.io.File(gameDir,
+                "config/betterquesting/DefaultQuests/QuestLines/Tier0/QuestLine.json");
+        qlFile.getParentFile().mkdirs();
+        String qlJson = "{"
+                + "\"lineIDHigh:4\":0,\"lineIDLow:4\":1,"
+                + "\"properties:10\":{\"betterquesting:10\":{\"name:8\":\"betterquesting.questline.tier0.name\"}},"
+                + "\"quests:9\":{"
+                + "\"0:10\":{\"idHigh:4\":" + h1 + ",\"idLow:4\":" + l1 + "}"
+                + "}}";
+        java.nio.file.Files.write(qlFile.toPath(), qlJson.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        java.io.File qlSibling = new java.io.File(gameDir,
+                "config/betterquesting/DefaultQuests/QuestLines/Tier0/q2_entry.json");
+        java.nio.file.Files.write(qlSibling.toPath(),
+                ("{\"id:8\":\"" + q2B64Url + "\",\"x:3\":24,\"y:3\":0}").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+        // TxLoader en_US.lang (GTNH localization path) with UTF-8 BOM and %n placeholder
+        java.io.File langFile = new java.io.File(gameDir, "config/txloader/load/betterquesting/lang/en_US.lang");
+        langFile.getParentFile().mkdirs();
+        String langContent = "\uFEFFbetterquesting.quest." + q1B64Url + ".name=Small Coal Boiler\n"
+                + "# GTNH Quest Lang\n"
+                + "gtnh.quest." + q1B64Url + ".desc=Burn coal%nto produce steam.\n"
+                + "betterquesting.questline.tier0.name=Tier 0 - Stone Age\n";
+        java.nio.file.Files.write(langFile.toPath(), langContent.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+        // Real bug-report UUID (no dashes in progress/NameCache)
+        String rawUuidNoDash = "8033af20102c40cfa108a624d2829d42";
+        String hyphenUuid = "8033af20-102c-40cf-a108-a624d2829d42";
+
+        // Better Questing NameCache.json (nameCache:9 with uuid:8 / name:8 / isOP:1)
+        java.io.File ncFile = new java.io.File(worldDir, "betterquesting/NameCache.json");
+        ncFile.getParentFile().mkdirs();
+        String ncJson = "{\"nameCache:9\":{\"0:10\":{\"uuid:8\":\"" + hyphenUuid + "\",\"name:8\":\"GregPlayer\",\"isOP:1\":1}}}";
+        java.nio.file.Files.write(ncFile.toPath(), ncJson.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+        // QuestProgress.json where entry "2:10" uses questIDHigh/Low, "0:10" uses questID:8, and "1:10" has NO questID field
+        java.io.File qpFile = new java.io.File(worldDir, "betterquesting/QuestProgress.json");
+        String qpJson = "{\"questProgress:9\":{"
+                + "\"2:10\":{\"questIDHigh:4\":" + h1 + ",\"questIDLow:4\":" + l1 + ","
+                + "\"completed:9\":{\"0:10\":{\"uuid:8\":\"" + rawUuidNoDash + "\",\"timestamp:4\":1700000100}}},"
+                + "\"0:10\":{\"questID:8\":\"" + q2B64Url + "\","
+                + "\"completed:9\":{\"0:10\":{\"uuid:8\":\"" + rawUuidNoDash + "\",\"timestamp:4\":1700000200}}},"
+                + "\"1:10\":{\"completed:9\":{\"0:10\":{\"uuid:8\":\"" + rawUuidNoDash + "\",\"timestamp:4\":1700000300}}}"
+                + "}}";
+        java.nio.file.Files.write(qpFile.toPath(), qpJson.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+        // A) Query by bare UUID without dashes -> NameCache resolves GregPlayer; "2:10" resolves to Small Coal Boiler; no Quest #2:10!
+        String out = QuestBookReader.inspectCompletedQuests(gameDir.toPath(), worldDir.toPath(), rawUuidNoDash, "", "all", 25);
+        assertTrue("Player username from NameCache.json must appear first: " + out,
+                out.contains("Progress: GregPlayer [" + rawUuidNoDash + "]"));
+        assertTrue("questIDHigh/Low entry under 2:10 must resolve .lang title: " + out, out.contains("Small Coal Boiler"));
+        assertTrue("questID:8 base64 entry must resolve inline title: " + out, out.contains("Primitive Alloy Smelter"));
+        assertTrue("QuestLines .lang chapter name must appear: " + out, out.contains("Tier 0 - Stone Age"));
+        assertTrue("Completion count must be 2 / 2 (no alias inflation): " + out, out.contains("Completed: 2 / 2"));
+        assertFalse("Must never report Quest #2:10: " + out, out.contains("Quest #2:10"));
+        assertFalse("Must never print [#2:10]: " + out, out.contains("[#2:10]"));
+        assertFalse("Must never print #2:10: " + out, out.contains("#2:10"));
+        assertTrue("Entry lacking quest ID must be noted honestly: " + out, out.contains("1 progress entry/entries lacked a quest ID field"));
+
+        // B) Query by player username resolves via NameCache.json
+        String outByName = QuestBookReader.inspectCompletedQuests(gameDir.toPath(), worldDir.toPath(), "GregPlayer", "boiler", "completed", 25);
+        assertTrue(outByName.contains("GregPlayer [" + rawUuidNoDash + "]"));
+        assertTrue(outByName.contains("Small Coal Boiler"));
+        assertFalse(outByName.contains("Primitive Alloy Smelter"));
+
+        // C) Live player name hint wins even when NameCache.json and usercache.json are both absent
+        java.nio.file.Files.delete(ncFile.toPath());
+        String outLiveHint = QuestBookReader.inspectCompletedQuests(
+                gameDir.toPath(), worldDir.toPath(), rawUuidNoDash, "LiveSteve", "", "completed", 25);
+        assertTrue("Live player name hint must appear prominently: " + outLiveHint,
+                outLiveHint.contains("Progress: LiveSteve [" + rawUuidNoDash + "]"));
+        assertTrue(outLiveHint.contains("Small Coal Boiler"));
+
+        // D) read_quest_books / searchQuests also resolves .lang title, desc, and chapter name
+        String searchOut = QuestBookReader.searchQuests(gameDir.toPath(), "burn coal", 10);
+        assertTrue("searchQuests must find .lang description and return .lang title: " + searchOut,
+                searchOut.contains("Small Coal Boiler") && searchOut.contains("Tier 0 - Stone Age"));
+        assertFalse("searchQuests must replace %n placeholder", searchOut.contains("%n"));
+        assertFalse("searchQuests must not show raw lang key", searchOut.contains("betterquesting.quest." + q1B64Url + ".name"));
+
+        // E) Live player UUID hint also matches when queried by live username with no caches at all
+        String outLiveUuidMatch = QuestBookReader.inspectCompletedQuests(
+                gameDir.toPath(), worldDir.toPath(), "LiveSteve", "LiveSteve", hyphenUuid, "", "completed", 25);
+        assertTrue(outLiveUuidMatch.contains("Progress: LiveSteve [" + rawUuidNoDash + "]"));
+        assertTrue(outLiveUuidMatch.contains("Completed: 2 / 2"));
+        assertTrue(q1Uuid.toString().length() == 36 && q2Uuid.toString().length() == 36);
+
+        // F) Multi-hyphen filename folder strips only the 22-char Base64URL suffix (not preceding words)
+        java.io.File q3File = new java.io.File(gameDir,
+                "config/betterquesting/DefaultQuests/Quests/Steam-Age-" + q2B64Url + "/Boiler-Part-" + q1B64Url + ".json");
+        q3File.getParentFile().mkdirs();
+        String q3Json = "{\"properties:10\":{\"betterquesting:10\":{\"name:8\":\"Multi Hyphen Quest\"}}}";
+        java.nio.file.Files.write(q3File.toPath(), q3Json.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        // (q3 has same UUID suffix as q1 so verify q3 folder doesn't corrupt q1's title; add unique ID for clean check)
+        long h3 = 0L;
+        long l3 = 99L;
+        String q3B64Url = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(
+                java.nio.ByteBuffer.allocate(16).putLong(h3).putLong(l3).array());
+        java.io.File q3Unique = new java.io.File(gameDir,
+                "config/betterquesting/DefaultQuests/Quests/Steam-Age-" + q2B64Url + "/Boiler-Part-" + q3B64Url + ".json");
+        java.nio.file.Files.delete(q3File.toPath());
+        java.nio.file.Files.write(q3Unique.toPath(),
+                "{\"properties:10\":{\"betterquesting:10\":{\"name:8\":\"Multi Hyphen Quest\"}}}".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        String q3Search = QuestBookReader.searchQuests(gameDir.toPath(), "multi hyphen", 10);
+        assertTrue("Multi-hyphen folder name must keep 'Steam-Age': " + q3Search,
+                q3Search.contains("Steam-Age") && q3Search.contains("Multi Hyphen Quest"));
+        assertFalse("Multi-hyphen folder must not retain Base64 suffix: " + q3Search, q3Search.contains(q2B64Url));
+
+        // G) questIDHigh:4=0 + questIDLow:4=7 matches integer questID:3=7 in QuestDatabase.json
+        java.io.File q4Db = new java.io.File(gameDir, "config/betterquesting/QuestDatabase.json");
+        java.nio.file.Files.write(q4Db.toPath(),
+                ("{\"questDatabase:9\":{\"0:10\":{\"questID:3\":7,\"properties:10\":{\"betterquesting:10\":{\"name:8\":\"Seven Bridge Quest\"}}}}}")
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        java.io.File q4Prog = new java.io.File(worldDir, "betterquesting/QuestProgress.json");
+        java.nio.file.Files.write(q4Prog.toPath(),
+                ("{\"questProgress:9\":{\"0:10\":{\"questIDHigh:4\":0,\"questIDLow:4\":7,"
+                        + "\"completed:9\":{\"0:10\":{\"uuid:8\":\"" + rawUuidNoDash + "\"}}}}}")
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        String q4Out = QuestBookReader.inspectCompletedQuests(
+                gameDir.toPath(), worldDir.toPath(), rawUuidNoDash, "LiveSteve", "", "completed", 25);
+        assertTrue("questIDHigh=0, questIDLow=7 must resolve questID:3=7: " + q4Out,
+                q4Out.contains("Seven Bridge Quest"));
+    }
+
+    @Test
+    public void testQuestBookReaderQuestDatabaseAndSplitProgressAndSafety() throws Exception {
+        java.io.File gameDir = tempFolder.newFolder("mc1710_bq_db_split");
+        java.io.File worldDir = new java.io.File(gameDir, "saves/World1");
+
+        // config/betterquesting/QuestDatabase.json (legacy name) + config/betterquesting/resources/pack/lang/en_US.lang
+        java.io.File dbFile = new java.io.File(gameDir, "config/betterquesting/QuestDatabase.json");
+        dbFile.getParentFile().mkdirs();
+        String dbJson = "{\"questDatabase:9\":{\"0:10\":{\"questID:3\":7,\"integerID:3\":7,"
+                + "\"properties:10\":{\"betterquesting:10\":{\"name:8\":\"pack.quest.seven.name\",\"desc:8\":\"Make steel.\"}}}},"
+                + "\"questLines:9\":{\"0:10\":{\"lineID:3\":1,\"properties:10\":{\"betterquesting:10\":{\"name:8\":\"LV Age\"}},"
+                + "\"quests:9\":{\"0:10\":{\"id:3\":7}}}}}";
+        java.nio.file.Files.write(dbFile.toPath(), dbJson.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+        java.io.File langFile = new java.io.File(gameDir, "config/betterquesting/resources/pack/lang/en_US.lang");
+        langFile.getParentFile().mkdirs();
+        java.nio.file.Files.write(langFile.toPath(),
+                "pack.quest.seven.name=Steel Ingot\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+        // Split QuestProgress/ file using integerID:3 and JSON array completed:9
+        String uuid = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+        java.io.File splitProg = new java.io.File(worldDir, "betterquesting/QuestProgress/7.json");
+        splitProg.getParentFile().mkdirs();
+        String progJson = "{\"integerID:3\":7,\"completed:9\":[{\"uuid:8\":\"" + uuid + "\"}]}";
+        java.nio.file.Files.write(splitProg.toPath(), progJson.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+        // Name resolved from ftbteams SNBT (verify fallback + exact field match, not display_name mismatch)
+        java.io.File teamFile = new java.io.File(worldDir, "ftbteams/player/" + uuid + ".snbt");
+        teamFile.getParentFile().mkdirs();
+        java.nio.file.Files.write(teamFile.toPath(),
+                ("{\n\tid: \"" + uuid + "\"\n\tfilename: \"not_player\"\n\tname: \"Alex\"\n}").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+        String out = QuestBookReader.inspectCompletedQuests(gameDir.toPath(), worldDir.toPath(), uuid, "", "completed", 25);
+        assertTrue(out.contains("Progress: Alex [aaaaaaaabbbbccccddddeeeeeeeeeeee]"));
+        assertTrue(out.contains("[LV Age] Steel Ingot (ID 7)"));
+        assertFalse(out.contains("not_player"));
+        assertTrue(QuestBookReader.inspectCompletedQuests(gameDir.toPath(), worldDir.toPath(), "../evil", "", "completed", 10)
+                .contains("invalid player"));
+    }
+
+    @Test
+    public void testGregTechQuestItemsMetadataAndNbtPreserved() throws Exception {
+        java.io.File gameDir = tempFolder.newFolder("mc1710_gt_quest_nbt");
+        java.io.File worldDir = new java.io.File(gameDir, "saves/GTNH_NBT");
+        java.io.File bqDef = new java.io.File(gameDir, "config/betterquesting/DefaultQuests.json");
+        bqDef.getParentFile().mkdirs();
+        String defJson = "{\"questDatabase:9\":{\"0:10\":{\"questID:3\":101,"
+                + "\"properties:10\":{\"betterquesting:10\":{\"name:8\":\"GT Tools & Circuits\",\"desc:8\":\"Check GT meta and NBT.\"}},"
+                + "\"tasks:9\":{"
+                + "\"0:10\":{\"requiredItems:9\":{"
+                + "\"0:10\":{\"id:8\":\"gregtech:gt.metaitem.01\",\"Damage:2\":17305,\"Count:3\":4},"
+                + "\"1:10\":{\"id:8\":\"gregtech:gt.metaitem.01\",\"Damage:2\":0,\"Count:3\":1},"
+                + "\"2:10\":{\"id:8\":\"gregtech:gt.metaitem.01\",\"Damage:2\":32767,\"Count:3\":1},"
+                + "\"3:10\":{\"id:8\":\"gregtech:gt.metatool.01\",\"Damage:2\":22,\"Count:3\":1,"
+                + "\"tag:10\":{\"GT.ToolStats:10\":{\"PrimaryMaterial:8\":\"DamascusSteel\",\"SecondaryMaterial:8\":\"Wood\",\"Damage:4\":500,\"MaxDamage:4\":128000}}},"
+                + "\"4:10\":{\"id:8\":\"gregtech:gt.integrated_circuit\",\"Damage:2\":0,\"Count:3\":1,\"tag:10\":{\"Configuration:3\":2}},"
+                + "\"5:10\":{\"id:8\":\"gregtech:gt.metaitem.01\",\"Damage:2\":32405,\"Count:3\":2,"
+                + "\"tag:10\":{\"Fluid:10\":{\"FluidName:8\":\"water\",\"Amount:3\":1000}}}}},"
+                + "\"1:10\":{\"requiredItems:9\":{"
+                + "\"0:10\":{\"id:8\":\"bartworks:gt.bwMetaGeneratedingot\",\"Damage:2\":10001,\"Count:3\":8},"
+                + "\"1:10\":{\"id:8\":\"tectech:item.data_stick\",\"Damage:2\":0,\"Count:3\":1,\"tag:10\":{\"BioCulture:8\":\"e_coli\",\"Charge:4\":9000}}}},"
+                + "\"2:10\":{\"requiredFluids:9\":{\"0:10\":{\"FluidName:8\":\"steam\",\"Amount:3\":4000}}}"
+                + "}}}}";
+        java.nio.file.Files.write(bqDef.toPath(), defJson.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+        String uuid = "8033af20-102c-40cf-a108-a624d2829d42";
+        java.io.File qp = new java.io.File(worldDir, "betterquesting/QuestProgress.json");
+        qp.getParentFile().mkdirs();
+        String progJson = "{\"questProgress:9\":{\"0:10\":{\"questID:3\":101,"
+                + "\"completed:9\":{\"0:10\":{\"uuid:8\":\"" + uuid + "\"}}}}}";
+        java.nio.file.Files.write(qp.toPath(), progJson.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+        String out = QuestBookReader.inspectCompletedQuests(gameDir.toPath(), worldDir.toPath(), uuid, "GTPlayer", "", "completed", 25);
+        assertTrue("GT MetaItem @17305 x4 must be preserved: " + out, out.contains("gregtech:gt.metaitem.01@17305 x4"));
+        assertTrue("GT MetaItem @0 must be preserved: " + out, out.contains("gregtech:gt.metaitem.01@0"));
+        assertTrue("GT wildcard Damage 32767 must format as @*: " + out, out.contains("gregtech:gt.metaitem.01@*"));
+        assertFalse("Must not emit raw @32767: " + out, out.contains("@32767"));
+        assertTrue("GT MetaTool NBT materials must be preserved: " + out,
+                out.contains("gregtech:gt.metatool.01@22{GT.ToolStats.PrimaryMaterial=DamascusSteel,GT.ToolStats.SecondaryMaterial=Wood}"));
+        assertFalse("Volatile tool Damage/MaxDamage must not pollute key: " + out, out.contains("MaxDamage"));
+        assertTrue("GT programmed circuit Configuration=2 must be preserved: " + out,
+                out.contains("gregtech:gt.integrated_circuit@0{Configuration=2}"));
+        assertTrue("GT fluid cell FluidName & Amount must be preserved: " + out,
+                out.contains("gregtech:gt.metaitem.01@32405{Fluid.FluidName=water} [1000mB] x2"));
+        assertTrue("BartWorks GT addon @meta must be preserved: " + out,
+                out.contains("bartworks:gt.bwMetaGeneratedingot@10001 x8"));
+        assertTrue("TecTech GT addon custom NBT must be preserved: " + out,
+                out.contains("tectech:item.data_stick@0{BioCulture=e_coli}"));
+        assertFalse("Volatile Charge NBT must be omitted from key: " + out, out.contains("Charge="));
+        assertTrue("GTNH fluid task must be preserved: " + out, out.contains("fluid:steam 4000mB"));
+
+        // Verify query filtering by NBT value & @meta works
+        String qTool = QuestBookReader.inspectCompletedQuests(gameDir.toPath(), worldDir.toPath(), uuid, "GTPlayer", "DamascusSteel", "completed", 25);
+        assertTrue(qTool.contains("GT Tools & Circuits"));
+        String qSearch = QuestBookReader.searchQuests(gameDir.toPath(), "Configuration=2", 10);
+        assertTrue("read_quest_books must match GT NBT: " + qSearch, qSearch.contains("GT Tools & Circuits"));
+    }
+
+    @Test
+    public void testGregTechAddonNbtFirstCraftingTreeAndWildcardSafety() {
+        // 1. Addon detection & pure-Java NBT-first key parsing/filtering
+        assertTrue(GregTech5MetaItemSupport.isGregTechOrAddonKey("gregtech:gt.metaitem.01@17305"));
+        assertTrue(GregTech5MetaItemSupport.isGregTechOrAddonKey("bartworks:gt.bwMetaGeneratedingot@10001"));
+        assertTrue(GregTech5MetaItemSupport.isGregTechOrAddonKey("miscutils:itemCellPlasma"));
+        assertTrue(GregTech5MetaItemSupport.isGregTechOrAddonKey("goodgenerator:fuelRod"));
+        assertTrue(GregTech5MetaItemSupport.isGregTechOrAddonKey("tectech:item.data_stick"));
+        assertTrue(GregTech5MetaItemSupport.isGregTechOrAddonKey("kubatech:item"));
+        assertTrue(GregTech5MetaItemSupport.isGregTechOrAddonKey("gtnhintergalactic:space_module"));
+        assertTrue(GregTech5MetaItemSupport.isGregTechOrAddonKey("kekztech:capacitor"));
+        assertFalse(GregTech5MetaItemSupport.isGregTechOrAddonKey("minecraft:iron_ingot"));
+
+        // parseItemKey handles @ inside NBT, @* wildcard, @32767, and @0
+        GregTech5MetaItemSupport.ParsedItemKey nbtWithAt = GregTech5MetaItemSupport.parseItemKey(
+                "tectech:item.data_stick@0{display.Name=Test@Core}");
+        assertEquals("tectech:item.data_stick", nbtWithAt.registryName());
+        assertEquals(0, nbtWithAt.meta());
+        assertTrue(nbtWithAt.hasExplicitMeta());
+        assertEquals("{display.Name=Test@Core}", nbtWithAt.nbtSuffix());
+
+        GregTech5MetaItemSupport.ParsedItemKey wild32767 = GregTech5MetaItemSupport.parseItemKey("gregtech:gt.metaitem.01@32767");
+        assertTrue(wild32767.isWildcard());
+        assertEquals("gregtech:gt.metaitem.01@*", wild32767.canonicalKey());
+        assertEquals("gregtech:gt.metaitem.01@*", GregTech5MetaItemSupport.normalizeQueryToItemKey("gregtech:gt.metaitem.01@32767"));
+        assertEquals("gregtech:gt.integrated_circuit@0{Configuration=2}",
+                GregTech5MetaItemSupport.normalizeQueryToItemKey("gregtech:gt.integrated_circuit@0{Configuration=2}"));
+
+        // Volatile NBT dropped, identity NBT preserved deterministically
+        Map<String, String> toolRaw = new LinkedHashMap<String, String>();
+        toolRaw.put("GT.ToolStats.SecondaryMaterial", "Wood");
+        toolRaw.put("GT.ToolStats.PrimaryMaterial", "DamascusSteel");
+        toolRaw.put("GT.ToolStats.Damage", "400");
+        toolRaw.put("GT.ToolStats.MaxDamage", "128000");
+        toolRaw.put("Charge", "9999");
+        Map<String, String> toolId = GregTech5MetaItemSupport.filterGtIdentityNbt(toolRaw);
+        String wrenchKey = GregTech5MetaItemSupport.formatItemKey("gregtech:gt.metatool.01", 22, false, toolId);
+        assertEquals("gregtech:gt.metatool.01@22{GT.ToolStats.PrimaryMaterial=DamascusSteel,GT.ToolStats.SecondaryMaterial=Wood}", wrenchKey);
+        assertEquals("{DamascusSteel/Wood}", GregTech5MetaItemSupport.formatShortNbtBadge(
+                GregTech5MetaItemSupport.parseItemKey(wrenchKey).nbtSuffix()));
+
+        // Unlisted custom addon NBT tag MUST be preserved even when a priority tag (e.g. display.Name) is also present
+        Map<String, String> vat1Raw = new LinkedHashMap<String, String>();
+        vat1Raw.put("display.Name", "Custom Bio Vat");
+        vat1Raw.put("VatTier", "1");
+        vat1Raw.put("Tank.Amount", "500");
+        vat1Raw.put("Unit.Charge", "1200");
+        vat1Raw.put("Unit.Energy", "800");
+        Map<String, String> vat2Raw = new LinkedHashMap<String, String>();
+        vat2Raw.put("display.Name", "Custom Bio Vat");
+        vat2Raw.put("VatTier", "2");
+        vat2Raw.put("Tank.Amount", "900");
+        String vat1Key = GregTech5MetaItemSupport.formatItemKey(
+                "bartworks:gt.bwMetaGeneratedingot", 10002, false, GregTech5MetaItemSupport.filterGtIdentityNbt(vat1Raw));
+        String vat2Key = GregTech5MetaItemSupport.formatItemKey(
+                "bartworks:gt.bwMetaGeneratedingot", 10002, false, GregTech5MetaItemSupport.filterGtIdentityNbt(vat2Raw));
+        assertTrue("Unlisted VatTier=1 must be preserved alongside display.Name: " + vat1Key, vat1Key.contains("VatTier=1"));
+        assertTrue("Unlisted VatTier=2 must be preserved alongside display.Name: " + vat2Key, vat2Key.contains("VatTier=2"));
+        assertFalse("Nested volatile Tank.Amount/Unit.Charge/Unit.Energy must be stripped: " + vat1Key,
+                vat1Key.contains("Tank.Amount") || vat1Key.contains("Unit.Charge") || vat1Key.contains("Unit.Energy"));
+        assertFalse("display.Name + VatTier=1 must NOT equal VatTier=2",
+                GregTech5MetaItemSupport.keysMatchForGt(vat1Key, vat2Key));
+
+        // Strict GT matching rejects bare registry, wildcard, different meta, or different NBT
+        assertFalse(GregTech5MetaItemSupport.keysMatchForGt("gregtech:gt.metaitem.01@17305", "gregtech:gt.metaitem.01"));
+        assertFalse(GregTech5MetaItemSupport.keysMatchForGt("gregtech:gt.metaitem.01@17305", "gregtech:gt.metaitem.01@*"));
+        assertFalse(GregTech5MetaItemSupport.keysMatchForGt("gregtech:gt.metaitem.01@17305", "gregtech:gt.metaitem.01@11000"));
+        assertFalse(GregTech5MetaItemSupport.keysMatchForGt(
+                "gregtech:gt.integrated_circuit@0{Configuration=1}",
+                "gregtech:gt.integrated_circuit@0{Configuration=2}"));
+        assertTrue(GregTech5MetaItemSupport.keysMatchForGt(
+                "gregtech:gt.integrated_circuit@0{Configuration=2}",
+                "gregtech:gt.integrated_circuit@0{Configuration=2}"));
+
+        // 2. CraftingTreeSolver distinguishes GT & addon items sharing registry ID with different meta/NBT,
+        // and rejects bare/wildcard recipes for concrete GT items
+        final String steelPlate = "gregtech:gt.metaitem.01@17305";
+        final String ironDust = "gregtech:gt.metaitem.01@11000";
+        final String circuit1 = "gregtech:gt.integrated_circuit@0{Configuration=1}";
+        final String circuit2 = "gregtech:gt.integrated_circuit@0{Configuration=2}";
+        final String addonAlpha = "bartworks:gt.bwMetaGeneratedingot@10001{BioCulture=alpha}";
+        final String addonBeta = "bartworks:gt.bwMetaGeneratedingot@10001{BioCulture=beta}";
+        final String target = "gregtech:gt.blockmachines@1000";
+
+        final Map<String, List<RecipeData.RecipeEntry>> db = new HashMap<String, List<RecipeData.RecipeEntry>>();
+        db.put(target, Collections.singletonList(new RecipeData.RecipeEntry(
+                "gt5:ebf", target, 1, RecipeData.RecipeCategory.MODDED_GENERIC, "GT5 assembler",
+                Arrays.asList(
+                        new RecipeData.IngredientSlot(Collections.singletonList(steelPlate), 2, "Steel Plate"),
+                        new RecipeData.IngredientSlot(Collections.singletonList(circuit2), 1, "Circuit #2"),
+                        new RecipeData.IngredientSlot(Collections.singletonList(addonBeta), 1, "BW Beta")
+                )
+        )));
+        // Sloppy wildcard / bare recipe returned for steelPlate must be rejected by solver!
+        db.put(steelPlate, Arrays.asList(
+                new RecipeData.RecipeEntry("bad:bare", "gregtech:gt.metaitem.01", 1,
+                        RecipeData.RecipeCategory.CRAFTING, "crafting",
+                        Collections.singletonList(new RecipeData.IngredientSlot(Collections.singletonList("minecraft:dirt"), 99, "Dirt"))),
+                new RecipeData.RecipeEntry("bad:wild", "gregtech:gt.metaitem.01@*", 1,
+                        RecipeData.RecipeCategory.CRAFTING, "crafting",
+                        Collections.singletonList(new RecipeData.IngredientSlot(Collections.singletonList("minecraft:sand"), 99, "Sand")))
+        ));
+        final Map<String, String> names = new HashMap<String, String>();
+        names.put(target, "Electric Blast Furnace");
+        names.put(steelPlate, "Steel Plate");
+        names.put(ironDust, "Iron Dust");
+        names.put(circuit1, "Programmed Circuit {cfg=1}");
+        names.put(circuit2, "Programmed Circuit {cfg=2}");
+        names.put(addonAlpha, "BW Ingot {alpha}");
+        names.put(addonBeta, "BW Ingot {beta}");
+
+        RecipeData.RecipeSource src = new RecipeData.RecipeSource() {
+            @Override public List<RecipeData.RecipeEntry> findRecipesForOutput(String id) {
+                List<RecipeData.RecipeEntry> l = db.get(id);
+                return l == null ? Collections.<RecipeData.RecipeEntry>emptyList() : l;
+            }
+            @Override public String resolveDisplayName(String id) {
+                return names.containsKey(id) ? names.get(id) : id;
+            }
+        };
+
+        // Inventory holds ONLY ironDust, circuit1, and addonAlpha — NONE should satisfy steelPlate, circuit2, or addonBeta!
+        Map<String, Long> storage = new HashMap<String, Long>();
+        storage.put(ironDust, 64L);
+        storage.put(circuit1, 10L);
+        storage.put(addonAlpha, 10L);
+
+        CraftingTreeResult res = new CraftingTreeSolver(src).solve(target, 1, storage, null);
+        String ascii = res.toAsciiSummary();
+        assertFalse("Must reject bare gregtech:gt.metaitem.01 recipe for @17305: " + ascii, ascii.contains("minecraft:dirt"));
+        assertFalse("Must reject wildcard @* recipe for @17305: " + ascii, ascii.contains("minecraft:sand"));
+        assertTrue("Tree summary must preserve GT @meta key: " + ascii, ascii.contains(steelPlate));
+        assertTrue("Tree summary must preserve GT NBT key: " + ascii, ascii.contains(circuit2));
+        assertTrue("Tree summary must preserve addon NBT key: " + ascii, ascii.contains(addonBeta));
+
+        Map<String, Long> missingById = new HashMap<String, Long>();
+        for (CraftingTreeResult.RawMaterialLine line : res.getRawMaterials()) {
+            missingById.put(line.itemId(), line.missing());
+        }
+        assertEquals("Steel Plate must NOT subtract Iron Dust stock", Long.valueOf(2L), missingById.get(steelPlate));
+        assertEquals("Circuit #2 must NOT subtract Circuit #1 stock", Long.valueOf(1L), missingById.get(circuit2));
+        assertEquals("BW Beta must NOT subtract BW Alpha stock", Long.valueOf(1L), missingById.get(addonBeta));
+    }
 }

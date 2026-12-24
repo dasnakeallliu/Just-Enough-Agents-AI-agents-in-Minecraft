@@ -58,6 +58,16 @@ public final class JeaToolRegistry {
             final int storageScanRadius,
             final int maxCommandBatch
     ) {
+        return buildDefaultTools(targetSupplier, playerSupplier, null, storageScanRadius, maxCommandBatch);
+    }
+
+    public static List<AgentTool> buildDefaultTools(
+            final Supplier<TargetInspector.TargetInfo> targetSupplier,
+            final Supplier<EntityPlayer> playerSupplier,
+            final Supplier<java.nio.file.Path> worldDirSupplier,
+            final int storageScanRadius,
+            final int maxCommandBatch
+    ) {
         List<AgentTool> tools = new ArrayList<AgentTool>();
 
         // 1. Inspect looked-at target
@@ -204,11 +214,17 @@ public final class JeaToolRegistry {
             }
             @Override
             public String execute(JsonObject args) {
-                String id = args.has("item_id") ? args.get("item_id").getAsString().trim() : "";
+                String id = args != null && args.has("item_id") && !args.get("item_id").isJsonNull()
+                        ? args.get("item_id").getAsString().trim() : "";
                 if (id.isEmpty()) return "Error: item_id required.";
-                if (!id.contains(":")) id = "minecraft:" + id;
-                String mode = args.has("mode") ? args.get("mode").getAsString().trim().toLowerCase(Locale.ROOT) : "both";
-                int limit = args.has("limit") ? args.get("limit").getAsInt() : 10;
+                if (!id.contains(":") && !id.contains("@") && !id.contains("{") && !OreDictionary.doesOreNameExist(id)) {
+                    id = "minecraft:" + id;
+                }
+                id = GregTechMetaItemSupport.normalizeQueryToItemKey(id);
+                String mode = args != null && args.has("mode") && !args.get("mode").isJsonNull()
+                        ? args.get("mode").getAsString().trim().toLowerCase(Locale.ROOT) : "both";
+                int limit = args != null && args.has("limit") && !args.get("limit").isJsonNull()
+                        ? args.get("limit").getAsInt() : 10;
                 return Minecraft112RecipeSource.getCached().describeRecipes(id, mode, limit);
             }
         });
@@ -218,18 +234,23 @@ public final class JeaToolRegistry {
             @Override
             public LlmModels.ToolDefinition definition() {
                 return new LlmModels.ToolDefinition("calculate_crafting_tree",
-                        "Computes a full crafting tree and missing raw materials subtracting Player Inventory, Modded Storage, and Nearby Chests (ignoring Lootr).",
+                        "Computes a full crafting tree and missing raw materials subtracting Player Inventory, Modded Storage, and Nearby Chests (ignoring Lootr). Supports GregTech/addon @meta and {nbt} keys.",
                         Arrays.asList(
-                                new LlmModels.ToolParameter("item_id", "string", "Target item ID e.g. 'minecraft:piston'", true),
+                                new LlmModels.ToolParameter("item_id", "string", "Target item ID e.g. 'minecraft:piston' or 'gregtech:meta_item_1@461{Configuration=2}'", true),
                                 new LlmModels.ToolParameter("quantity", "integer", "Quantity (default 1)", false)
                         ));
             }
             @Override
             public String execute(JsonObject args) {
-                String id = args.has("item_id") ? args.get("item_id").getAsString().trim() : "";
+                String id = args != null && args.has("item_id") && !args.get("item_id").isJsonNull()
+                        ? args.get("item_id").getAsString().trim() : "";
                 if (id.isEmpty()) return "Error: item_id required.";
-                if (!id.contains(":")) id = "minecraft:" + id;
-                long qty = args.has("quantity") ? Math.max(1L, args.get("quantity").getAsLong()) : 1L;
+                if (!id.contains(":") && !id.contains("@") && !id.contains("{") && !OreDictionary.doesOreNameExist(id)) {
+                    id = "minecraft:" + id;
+                }
+                id = GregTechMetaItemSupport.normalizeQueryToItemKey(id);
+                long qty = args != null && args.has("quantity") && !args.get("quantity").isJsonNull()
+                        ? Math.max(1L, args.get("quantity").getAsLong()) : 1L;
                 StorageAggregator.StorageSnapshot snap = StorageAggregator.collect(playerSupplier.get(), storageScanRadius);
                 CraftingTreeSolver solver = new CraftingTreeSolver(Minecraft112RecipeSource.getCached());
                 CraftingTreeResult res = solver.solve(id, qty, snap.totals(), snap.byItemAndSource());
@@ -290,7 +311,8 @@ public final class JeaToolRegistry {
             }
             @Override
             public String execute(JsonObject args) {
-                String q = args.has("query") ? args.get("query").getAsString().trim().toLowerCase(Locale.ROOT) : "";
+                String q = (args != null && args.has("query") && !args.get("query").isJsonNull())
+                        ? args.get("query").getAsString().trim().toLowerCase(Locale.ROOT) : "";
                 StringBuilder sb = new StringBuilder();
                 int found = 0;
                 for (String name : OreDictionary.getOreNames()) {
@@ -299,8 +321,14 @@ public final class JeaToolRegistry {
                     sb.append("• ").append(name).append(" (").append(ores.size()).append(" items): ");
                     for (int i = 0; i < Math.min(6, ores.size()); i++) {
                         if (i > 0) sb.append(", ");
-                        ResourceLocation rk = ores.get(i).getItem().getRegistryName();
-                        sb.append(rk != null ? rk.toString() : ores.get(i).getDisplayName());
+                        ItemStack ore = ores.get(i);
+                        String k = GregTechMetaItemSupport.itemKey(ore);
+                        if (!k.isEmpty()) {
+                            sb.append(k);
+                        } else {
+                            ResourceLocation rk = ore.getItem().getRegistryName();
+                            sb.append(rk != null ? rk.toString() : ore.getDisplayName());
+                        }
                     }
                     sb.append("\n");
                     if (++found >= 15) break;
@@ -516,6 +544,55 @@ public final class JeaToolRegistry {
                 String q = args.has("query") ? args.get("query").getAsString().trim() : "";
                 int lim = args.has("limit") ? args.get("limit").getAsInt() : 12;
                 return QuestBookReader.searchQuests(JeaApiKeyStore.resolveGameDir(), q, lim);
+            }
+        });
+
+        // 11b2. Inspect Completed Quests (Better Questing, FTB Quests 1.12.2, HQM player progress)
+        tools.add(new AgentTool() {
+            @Override
+            public LlmModels.ToolDefinition definition() {
+                return new LlmModels.ToolDefinition("inspect_completed_quests",
+                        "Checks which quests a player has completed or started in the active world (Better Questing QuestProgress.json / split QuestProgress/, FTB Quests, HQM), enriched with quest titles, chapters, and items. Defaults to the asking player.",
+                        Arrays.asList(
+                                new LlmModels.ToolParameter("player", "string", "Optional player name or UUID (defaults to asking player)", false),
+                                new LlmModels.ToolParameter("query", "string", "Optional filter by quest title, chapter, quest ID, or item ID", false),
+                                new LlmModels.ToolParameter("status", "string", "Filter mode: 'completed' (default), 'in_progress', or 'all'", false),
+                                new LlmModels.ToolParameter("limit", "integer", "Max quests per section (default 25, max 60)", false)
+                        ));
+            }
+            @Override
+            public String execute(JsonObject args) {
+                EntityPlayer p = playerSupplier != null ? playerSupplier.get() : null;
+                String requested = (args != null && args.has("player") && !args.get("player").isJsonNull())
+                        ? args.get("player").getAsString().trim() : "";
+                String liveName = (p != null && p.getName() != null) ? p.getName().trim() : "";
+                String liveUuid = (p != null && p.getUniqueID() != null) ? p.getUniqueID().toString() : "";
+                String playerNameHint = "";
+                String playerUuidHint = "";
+                if (requested.isEmpty()) {
+                    requested = !liveUuid.isEmpty() ? liveUuid : liveName;
+                    playerNameHint = liveName;
+                    playerUuidHint = liveUuid;
+                } else if (!liveName.isEmpty() && !liveUuid.isEmpty()
+                        && (requested.equalsIgnoreCase(liveName)
+                            || requested.replace("-", "").equalsIgnoreCase(liveUuid.replace("-", "")))) {
+                    playerNameHint = liveName;
+                    playerUuidHint = liveUuid;
+                }
+                String query = (args != null && args.has("query") && !args.get("query").isJsonNull())
+                        ? args.get("query").getAsString().trim() : "";
+                String status = (args != null && args.has("status") && !args.get("status").isJsonNull())
+                        ? args.get("status").getAsString().trim() : "completed";
+                int limit = (args != null && args.has("limit") && !args.get("limit").isJsonNull())
+                        ? args.get("limit").getAsInt() : 25;
+                java.nio.file.Path worldDir = worldDirSupplier != null ? worldDirSupplier.get() : null;
+                if (worldDir == null && p != null && p.getServer() != null) {
+                    java.io.File wd = p.getServer().getActiveAnvilConverter().getFile(p.getServer().getFolderName(), "");
+                    if (wd != null) worldDir = wd.toPath();
+                }
+                return QuestBookReader.inspectCompletedQuests(
+                        JeaApiKeyStore.resolveGameDir(), worldDir, requested, query, status, limit,
+                        playerNameHint, playerUuidHint);
             }
         });
 

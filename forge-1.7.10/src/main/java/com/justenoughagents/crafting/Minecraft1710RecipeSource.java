@@ -207,6 +207,10 @@ public class Minecraft1710RecipeSource implements RecipeData.RecipeSource {
         String norm = GregTech5MetaItemSupport.normalizeQueryToItemKey(itemId);
         list = byOutput.get(norm);
         if (list != null) return list;
+        // For GregTech / GT-addon items, NEVER strip @meta or {nbt} to avoid matching a different item!
+        if (GregTech5MetaItemSupport.isGregTechOrAddonKey(norm) || GregTech5MetaItemSupport.isGregTechOrAddonKey(itemId)) {
+            return Collections.emptyList();
+        }
         int at = norm.indexOf('@');
         if (at > 0) {
             list = byOutput.get(norm.substring(0, at));
@@ -222,6 +226,10 @@ public class Minecraft1710RecipeSource implements RecipeData.RecipeSource {
         String norm = GregTech5MetaItemSupport.normalizeQueryToItemKey(itemId);
         list = byIngredient.get(norm);
         if (list != null) return list;
+        // For GregTech / GT-addon items, NEVER strip @meta or {nbt} to avoid matching a different item!
+        if (GregTech5MetaItemSupport.isGregTechOrAddonKey(norm) || GregTech5MetaItemSupport.isGregTechOrAddonKey(itemId)) {
+            return Collections.emptyList();
+        }
         int at = norm.indexOf('@');
         if (at > 0) {
             list = byIngredient.get(norm.substring(0, at));

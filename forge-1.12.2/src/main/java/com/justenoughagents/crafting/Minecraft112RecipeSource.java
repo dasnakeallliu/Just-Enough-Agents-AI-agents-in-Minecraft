@@ -155,10 +155,13 @@ public class Minecraft112RecipeSource implements RecipeData.RecipeSource {
         String norm = GregTechMetaItemSupport.normalizeQueryToItemKey(itemId);
         list = byOutput.get(norm);
         if (list != null) return list;
-        int at = norm.indexOf('@');
-        if (at > 0) {
-            list = byOutput.get(norm.substring(0, at));
-            if (list != null) return list;
+        // For GregTech and GT-addon items, NEVER strip @meta or {nbt} to fall back to bare registry ID!
+        if (!GregTechMetaItemSupport.isGregTechOrAddonId(norm) && !norm.contains("{") && !norm.endsWith("@*")) {
+            int at = norm.indexOf('@');
+            if (at > 0) {
+                list = byOutput.get(norm.substring(0, at));
+                if (list != null) return list;
+            }
         }
         return Collections.emptyList();
     }
@@ -170,10 +173,13 @@ public class Minecraft112RecipeSource implements RecipeData.RecipeSource {
         String norm = GregTechMetaItemSupport.normalizeQueryToItemKey(itemId);
         list = byIngredient.get(norm);
         if (list != null) return list;
-        int at = norm.indexOf('@');
-        if (at > 0) {
-            list = byIngredient.get(norm.substring(0, at));
-            if (list != null) return list;
+        // For GregTech and GT-addon items, NEVER strip @meta or {nbt} to fall back to bare registry ID!
+        if (!GregTechMetaItemSupport.isGregTechOrAddonId(norm) && !norm.contains("{") && !norm.endsWith("@*")) {
+            int at = norm.indexOf('@');
+            if (at > 0) {
+                list = byIngredient.get(norm.substring(0, at));
+                if (list != null) return list;
+            }
         }
         return Collections.emptyList();
     }

@@ -167,7 +167,9 @@ public class CraftingTreeSolver {
         final boolean outputIsVanilla = itemId != null && itemId.startsWith("minecraft:");
         List<RecipeData.RecipeEntry> valid = new ArrayList<RecipeData.RecipeEntry>();
         for (RecipeData.RecipeEntry r : candidates) {
-            if (r.ingredients() != null && !r.ingredients().isEmpty() && !isRecyclingOrEndgameRecipe(r)) {
+            if (r.ingredients() != null && !r.ingredients().isEmpty()
+                    && !isRecyclingOrEndgameRecipe(r)
+                    && com.justenoughagents.compat.GregTechMetaItemSupport.keysMatchForGt(itemId, r.outputItemId())) {
                 valid.add(r);
             }
         }
@@ -227,9 +229,12 @@ public class CraftingTreeSolver {
         if (itemId == null) return false;
         if (com.justenoughagents.compat.GregTechMetaItemSupport.isGregTechCraftingTool(itemId)) return true;
         String l = itemId.toLowerCase();
+        int brace = l.indexOf('{');
+        if (brace >= 0) l = l.substring(0, brace);
         int at = l.indexOf('@');
         if (at > 0) l = l.substring(0, at);
-        if (!l.contains("gregtech:") && !l.contains("gtceu:") && !l.contains("immersiveengineering:")) return false;
+        if (!com.justenoughagents.compat.GregTechMetaItemSupport.isGregTechOrAddonId(l)
+                && !l.contains("gtceu:") && !l.contains("immersiveengineering:")) return false;
         return l.endsWith("_hammer") || l.endsWith("_wrench") || l.endsWith("_file")
                 || l.endsWith("_saw") || l.endsWith("_screwdriver") || l.endsWith("_wire_cutter")
                 || l.endsWith("_mortar") || l.endsWith("_mallet") || l.endsWith("_knife")

@@ -550,7 +550,14 @@ public final class ClientSessionState {
                 JeaApiKeyStore.getMcpServerAuthToken(),
                 () -> JeaToolRegistry.buildDefaultTools(
                         () -> TargetInspector.inspectPlayerLook(mc.player, JeaConfig.inspectReach, true),
-                        () -> mc.player, 16, 25),
+                        () -> mc.player,
+                        () -> {
+                            net.minecraft.server.MinecraftServer srv = mc.getIntegratedServer();
+                            if (srv == null) return null;
+                            java.io.File wd = srv.getActiveAnvilConverter().getFile(srv.getFolderName(), "");
+                            return wd != null ? wd.toPath() : null;
+                        },
+                        16, 25),
                 callable -> {
                     try {
                         return mc.addScheduledTask(() -> {
@@ -617,7 +624,14 @@ public final class ClientSessionState {
         final Minecraft mc = Minecraft.getMinecraft();
         final List<AgentTool> tools = JeaToolRegistry.buildDefaultTools(
                 () -> optionalTarget != null ? optionalTarget : TargetInspector.inspectPlayerLook(mc.player, JeaConfig.inspectReach, true),
-                () -> mc.player, 16, 25);
+                () -> mc.player,
+                () -> {
+                    net.minecraft.server.MinecraftServer srv = mc.getIntegratedServer();
+                    if (srv == null) return null;
+                    java.io.File wd = srv.getActiveAnvilConverter().getFile(srv.getFolderName(), "");
+                    return wd != null ? wd.toPath() : null;
+                },
+                16, 25);
         final LlmModels.LlmConfig config = buildClientLlmConfig();
         final String[] capturedThinking = new String[] { "" };
 

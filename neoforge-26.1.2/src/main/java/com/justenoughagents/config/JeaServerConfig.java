@@ -6,6 +6,8 @@ import net.neoforged.neoforge.common.ModConfigSpec;
 /**
  * Server-side configuration for Just Enough Agents.
  * Controls dedicated/integrated server agent access, OP permissions, safety caps, and storage scan radius.
+ * API keys are NEVER stored in this config; they live exclusively in
+ * <serverDir>/jeaServerApi_PRIVITE_DO_NOT_SHARE (or provider environment variables).
  */
 public final class JeaServerConfig {
     public static final ModConfigSpec SPEC;
@@ -14,7 +16,6 @@ public final class JeaServerConfig {
     public static final ModConfigSpec.EnumValue<LlmProviderType> SERVER_PROVIDER;
     public static final ModConfigSpec.ConfigValue<String> SERVER_MODEL;
     public static final ModConfigSpec.ConfigValue<String> SERVER_BASE_URL;
-    public static final ModConfigSpec.ConfigValue<String> SERVER_API_KEY;
     public static final ModConfigSpec.IntValue MAX_AGENT_STEPS;
 
     public static final ModConfigSpec.BooleanValue ALLOW_SCRIPT_EXPORT;
@@ -33,10 +34,9 @@ public final class JeaServerConfig {
                 .defineEnum("serverProvider", LlmProviderType.OPENAI);
         SERVER_MODEL = b.comment("Model override for server-side agent (blank uses provider default)")
                 .define("serverModel", "");
-        SERVER_BASE_URL = b.comment("Base URL override for server-side agent")
+        SERVER_BASE_URL = b.comment("Base URL override for server-side agent. API keys are NOT stored here — place them in <serverDir>/"
+                        + JeaApiKeyStore.SERVER_FILE_NAME + " or set the provider environment variable.")
                 .define("serverBaseUrl", "");
-        SERVER_API_KEY = b.comment("API key for server-side agent (falls back to provider env var)")
-                .define("serverApiKey", "");
         MAX_AGENT_STEPS = b.comment("Maximum ReAct tool-calling iterations per server agent request (up to 20)")
                 .defineInRange("maxAgentSteps", 20, 1, 20);
         b.pop();
@@ -61,17 +61,7 @@ public final class JeaServerConfig {
     }
 
     public static String resolveServerApiKey(LlmProviderType type) {
-        String configured = SERVER_API_KEY.get();
-        if (configured != null && !configured.isBlank()) {
-            return configured.trim();
-        }
-        if (!type.getEnvVarName().isBlank()) {
-            String env = System.getenv(type.getEnvVarName());
-            if (env != null && !env.isBlank()) {
-                return env.trim();
-            }
-        }
-        return "";
+        return JeaApiKeyStore.getServerApiKey(type);
     }
 
     public static String resolveServerBaseUrl(LlmProviderType type) {

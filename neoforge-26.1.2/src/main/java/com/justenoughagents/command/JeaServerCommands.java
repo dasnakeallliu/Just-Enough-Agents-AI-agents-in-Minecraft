@@ -73,8 +73,12 @@ public final class JeaServerCommands {
                 .then(Commands.literal("provider")
                         .executes(ctx -> {
                             LlmProviderType active = JeaServerConfig.SERVER_PROVIDER.get();
+                            boolean hasKey = !JeaServerConfig.resolveServerApiKey(active).isBlank();
                             ctx.getSource().sendSuccess(() -> Component.literal(
-                                    "[JEA Server] Active provider: " + active.getDisplayName() + " | Model: " + JeaServerConfig.resolveServerModel(active)
+                                    "[JEA Server] Active provider: " + active.getDisplayName()
+                                            + " | Model: " + JeaServerConfig.resolveServerModel(active)
+                                            + " | Key configured: " + (hasKey ? "yes" : "no")
+                                            + " (file: " + com.justenoughagents.config.JeaApiKeyStore.SERVER_FILE_NAME + ")"
                             ), false);
                             return 1;
                         })
@@ -119,6 +123,7 @@ public final class JeaServerCommands {
                 server::getRecipeManager,
                 server::registryAccess,
                 () -> player,
+                () -> server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT),
                 JeaServerConfig.STORAGE_SCAN_RADIUS.get(),
                 JeaServerConfig.MAX_COMMANDS_PER_BATCH.get()
         );

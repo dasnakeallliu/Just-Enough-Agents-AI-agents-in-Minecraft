@@ -66,6 +66,16 @@ public final class JeaToolRegistry {
             final int storageScanRadius,
             final int maxCommandBatch
     ) {
+        return buildDefaultTools(targetSupplier, playerSupplier, null, storageScanRadius, maxCommandBatch);
+    }
+
+    public static List<AgentTool> buildDefaultTools(
+            final Supplier<TargetInspector.TargetInfo> targetSupplier,
+            final Supplier<EntityPlayer> playerSupplier,
+            final Supplier<java.nio.file.Path> worldDirSupplier,
+            final int storageScanRadius,
+            final int maxCommandBatch
+    ) {
         List<AgentTool> tools = new ArrayList<AgentTool>();
 
         // 1. inspect_target
@@ -216,9 +226,9 @@ public final class JeaToolRegistry {
             @Override
             public LlmModels.ToolDefinition definition() {
                 return new LlmModels.ToolDefinition("inspect_recipes",
-                        "Reads live 1.7.10 CraftingManager, Furnace, and GT5 machine recipes (supports modid:item@meta & OreDict).",
+                        "Reads live 1.7.10 CraftingManager, Furnace, and GT5 machine recipes (supports modid:item@meta{nbt} & OreDict; GT/GT-addons match strictly by NBT/meta).",
                         Arrays.asList(
-                                new LlmModels.ToolParameter("item_id", "string", "Item ID e.g. 'minecraft:piston' or 'gregtech:gt.metaitem.01@17305'", true),
+                                new LlmModels.ToolParameter("item_id", "string", "Item ID e.g. 'minecraft:piston', 'gregtech:gt.metaitem.01@17305', or 'gregtech:gt.metatool.01@22{GT.ToolStats.PrimaryMaterial=DamascusSteel}'", true),
                                 new LlmModels.ToolParameter("mode", "string", "'output', 'uses', or 'both'", false),
                                 new LlmModels.ToolParameter("limit", "integer", "Max results (default 10)", false)
                         ));
@@ -238,9 +248,9 @@ public final class JeaToolRegistry {
             @Override
             public LlmModels.ToolDefinition definition() {
                 return new LlmModels.ToolDefinition("calculate_crafting_tree",
-                        "Computes a full crafting tree and missing raw materials subtracting Player Inventory, Modded Storage, and Nearby Chests.",
+                        "Computes a full crafting tree and missing raw materials subtracting Player Inventory, Modded Storage, and Nearby Chests (NBT+meta exact for GT/GT-addons).",
                         Arrays.asList(
-                                new LlmModels.ToolParameter("item_id", "string", "Target item ID (supports @meta & OreDict)", true),
+                                new LlmModels.ToolParameter("item_id", "string", "Target item ID (supports @meta, {nbt}, & OreDict)", true),
                                 new LlmModels.ToolParameter("quantity", "integer", "Quantity (default 1)", false)
                         ));
             }
@@ -519,17 +529,60 @@ public final class JeaToolRegistry {
             @Override
             public LlmModels.ToolDefinition definition() {
                 return new LlmModels.ToolDefinition("read_quest_books",
-                        "Searches Better Questing (DefaultQuests.json / split DefaultQuests/) and HQM quests for titles, descriptions, and required items.",
+                        "Searches Better Questing / GTNH BQU (DefaultQuests.json, QuestDatabase.json, split DefaultQuests/Quests/ & QuestLines/, .lang files), FTB Quests, and HQM quests for titles, chapters, descriptions, and required items.",
                         Arrays.asList(
-                                new LlmModels.ToolParameter("query", "string", "Quest title, item ID, or keyword", false),
+                                new LlmModels.ToolParameter("query", "string", "Quest title, chapter, item ID, or keyword", false),
                                 new LlmModels.ToolParameter("limit", "integer", "Max results (default 12)", false)
                         ));
             }
             @Override
             public String execute(JsonObject args) {
-                String q = args.has("query") ? args.get("query").getAsString().trim() : "";
-                int lim = args.has("limit") ? args.get("limit").getAsInt() : 12;
+                String q = args != null && args.has("query") && !args.get("query").isJsonNull() ? args.get("query").getAsString().trim() : "";
+                int lim = args != null && args.has("limit") && !args.get("limit").isJsonNull() ? args.get("limit").getAsInt() : 12;
                 return QuestBookReader.searchQuests(JeaApiKeyStore.resolveGameDir(), q, lim);
+            }
+        });
+
+        // 18b. inspect_completed_quests (Better Questing, FTB Quests, HQM player completion progress)
+        tools.add(new AgentTool() {
+            @Override
+            public LlmModels.ToolDefinition definition() {
+                return new LlmModels.ToolDefinition("inspect_completed_quests",
+                        "Checks which quests a player has completed or started in the active world (Better Questing QuestProgress.json / split QuestProgress/, FTB Quests, HQM), enriched with quest titles, chapters, and items. Defaults to the asking player.",
+                        Arrays.asList(
+                                new LlmModels.ToolParameter("player", "string", "Optional player name or UUID (defaults to asking player)", false),
+                                new LlmModels.ToolParameter("query", "string", "Optional filter by quest title, chapter, quest ID, or item ID", false),
+                                new LlmModels.ToolParameter("status", "string", "Filter mode: 'completed' (default), 'in_progress', or 'all'", false),
+                                new LlmModels.ToolParameter("limit", "integer", "Max quests per section (default 25, max 60)", false)
+                        ));
+            }
+            @Override
+            public String execute(JsonObject args) {
+                EntityPlayer p = playerSupplier != null ? playerSupplier.get() : null;
+                String requested = args != null && args.has("player") && !args.get("player").isJsonNull()
+                        ? args.get("player").getAsString().trim() : "";
+                String liveName = (p != null && p.getCommandSenderName() != null) ? p.getCommandSenderName().trim() : "";
+                String liveUuid = (p != null && p.getUniqueID() != null) ? p.getUniqueID().toString() : "";
+                String nameHint = "";
+                String uuidHint = "";
+                if (requested.isEmpty()) {
+                    requested = !liveUuid.isEmpty() ? liveUuid : liveName;
+                    nameHint = liveName;
+                    uuidHint = liveUuid;
+                } else if ((!liveName.isEmpty() && requested.equalsIgnoreCase(liveName))
+                        || (!liveUuid.isEmpty() && QuestBookReader.normalizeUuid(requested).equals(QuestBookReader.normalizeUuid(liveUuid)))) {
+                    nameHint = liveName;
+                    uuidHint = liveUuid;
+                }
+                String query = args != null && args.has("query") && !args.get("query").isJsonNull()
+                        ? args.get("query").getAsString().trim() : "";
+                String status = args != null && args.has("status") && !args.get("status").isJsonNull()
+                        ? args.get("status").getAsString().trim() : "completed";
+                int limit = args != null && args.has("limit") && !args.get("limit").isJsonNull()
+                        ? args.get("limit").getAsInt() : 25;
+                java.nio.file.Path worldDir = worldDirSupplier != null ? worldDirSupplier.get() : null;
+                return QuestBookReader.inspectCompletedQuests(
+                        JeaApiKeyStore.resolveGameDir(), worldDir, requested, nameHint, uuidHint, query, status, limit);
             }
         });
 

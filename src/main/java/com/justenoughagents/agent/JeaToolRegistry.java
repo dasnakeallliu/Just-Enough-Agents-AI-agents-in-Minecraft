@@ -58,6 +58,18 @@ public final class JeaToolRegistry {
             int storageScanRadius,
             int maxCommandBatch
     ) {
+        return buildDefaultTools(targetSupplier, recipeManagerSupplier, registryAccessSupplier, playerSupplier, null, storageScanRadius, maxCommandBatch);
+    }
+
+    public static List<AgentTool> buildDefaultTools(
+            Supplier<TargetInspector.TargetInfo> targetSupplier,
+            Supplier<RecipeManager> recipeManagerSupplier,
+            Supplier<RegistryAccess> registryAccessSupplier,
+            Supplier<Player> playerSupplier,
+            Supplier<java.nio.file.Path> worldDirSupplier,
+            int storageScanRadius,
+            int maxCommandBatch
+    ) {
         List<AgentTool> tools = new ArrayList<>();
 
         // 1. Inspect looked-at block/entity
@@ -726,6 +738,59 @@ public final class JeaToolRegistry {
                 String query = args.has("query") ? args.get("query").getAsString().trim() : "";
                 int limit = args.has("limit") ? args.get("limit").getAsInt() : 12;
                 return QuestAndPackInspector.inspectQuests(FMLPaths.GAMEDIR.get(), query, limit);
+            }
+        });
+
+        // 20b. Inspect Completed Quests (player progress in FTB Quests & Better Questing)
+        tools.add(new AgentTool() {
+            @Override
+            public LlmModels.ToolDefinition definition() {
+                return new LlmModels.ToolDefinition(
+                        "inspect_completed_quests",
+                        "Checks which quests a player (or FTB Teams party) has completed or started in the active world (FTB Quests progress SNBT & Better Questing QuestProgress.json), enriched with quest titles and chapters. Defaults to the asking player.",
+                        List.of(
+                                new LlmModels.ToolParameter("player", "string", "Optional player name or UUID (defaults to asking player; blank on console summarizes all players)", false),
+                                new LlmModels.ToolParameter("query", "string", "Optional filter by quest title, chapter, quest ID, or item ID", false),
+                                new LlmModels.ToolParameter("status", "string", "Filter mode: 'completed' (default), 'in_progress', or 'all'", false),
+                                new LlmModels.ToolParameter("limit", "integer", "Max quests to list per section (default 25, max 60)", false)
+                        )
+                );
+            }
+
+            @Override
+            public String execute(JsonObject args) {
+                Player p = playerSupplier != null ? playerSupplier.get() : null;
+                String requested = (args != null && args.has("player") && !args.get("player").isJsonNull()
+                        && args.get("player").isJsonPrimitive()) ? args.get("player").getAsString().trim() : "";
+                String livePlayerName = (p != null && p.getName() != null) ? p.getName().getString().trim() : "";
+                String livePlayerUuid = (p != null && p.getUUID() != null) ? p.getUUID().toString() : "";
+                String playerNameHint = "";
+                if (requested.isEmpty() && !livePlayerUuid.isEmpty()) {
+                    requested = livePlayerUuid;
+                    playerNameHint = livePlayerName;
+                } else if (!livePlayerName.isEmpty() && !livePlayerUuid.isEmpty()
+                        && (requested.equalsIgnoreCase(livePlayerName)
+                        || requested.replace("-", "").equalsIgnoreCase(livePlayerUuid.replace("-", "")))) {
+                    playerNameHint = livePlayerName;
+                }
+                String query = (args != null && args.has("query") && !args.get("query").isJsonNull()
+                        && args.get("query").isJsonPrimitive()) ? args.get("query").getAsString().trim() : "";
+                String status = (args != null && args.has("status") && !args.get("status").isJsonNull()
+                        && args.get("status").isJsonPrimitive()) ? args.get("status").getAsString().trim() : "completed";
+                int limit = 25;
+                if (args != null && args.has("limit") && !args.get("limit").isJsonNull() && args.get("limit").isJsonPrimitive()) {
+                    try {
+                        limit = args.get("limit").getAsInt();
+                    } catch (NumberFormatException ignored) {
+                        limit = 25;
+                    }
+                }
+                java.nio.file.Path worldDir = worldDirSupplier != null ? worldDirSupplier.get() : null;
+                if (worldDir == null && p != null && p.level() != null && p.level().getServer() != null) {
+                    worldDir = p.level().getServer().getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT);
+                }
+                return QuestAndPackInspector.inspectCompletedQuests(
+                        FMLPaths.GAMEDIR.get(), worldDir, requested, playerNameHint, query, status, limit);
             }
         });
 

@@ -17,7 +17,9 @@ import net.neoforged.fml.config.ModConfig;
 import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
+import net.neoforged.neoforge.event.server.ServerStartingEvent;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
+import net.minecraft.world.level.storage.LevelResource;
 import org.slf4j.Logger;
 
 @Mod(JustEnoughAgents.MOD_ID)
@@ -44,6 +46,17 @@ public class JustEnoughAgents {
     @SubscribeEvent
     public void onRegisterCommands(RegisterCommandsEvent event) {
         JeaServerCommands.register(event.getDispatcher());
+    }
+
+    @SubscribeEvent
+    public void onServerStarting(ServerStartingEvent event) {
+        com.justenoughagents.config.JeaApiKeyStore.ensureServerFileExists();
+        java.nio.file.Path legacyServerCfg = event.getServer().getWorldPath(LevelResource.ROOT)
+                .resolve("serverconfig").resolve("justenoughagents-server.toml");
+        if (com.justenoughagents.config.JeaApiKeyStore.legacyConfigContainsServerApiKey(legacyServerCfg)) {
+            LOGGER.warn("Legacy 'serverApiKey' found in {}. Move it to {} and remove it from the TOML config so backups, synced configs, and modpacks stay safe.",
+                    legacyServerCfg.getFileName(), com.justenoughagents.config.JeaApiKeyStore.SERVER_FILE_NAME);
+        }
     }
 
     @SubscribeEvent

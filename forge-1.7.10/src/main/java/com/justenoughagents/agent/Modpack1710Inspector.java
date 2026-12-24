@@ -44,8 +44,11 @@ public final class Modpack1710Inspector {
                     for (int i = 0; i < Math.min(2, ores.size()) && matches.size() < cap; i++) {
                         ItemStack s = ores.get(i);
                         if (GregTech5MetaItemSupport.isEmpty(s)) continue;
-                        int m = s.getItemDamage() == OreDictionary.WILDCARD_VALUE ? 0 : s.getItemDamage();
-                        ItemStack concrete = new ItemStack(s.getItem(), 1, m);
+                        ItemStack concrete = s.copy();
+                        concrete.stackSize = 1;
+                        if (concrete.getItemDamage() == OreDictionary.WILDCARD_VALUE) {
+                            concrete.setItemDamage(0);
+                        }
                         String key = GregTech5MetaItemSupport.itemKey(concrete);
                         matches.add(" - " + concrete.getDisplayName() + " (" + key + ") [OreDict: " + oreName + "]");
                     }

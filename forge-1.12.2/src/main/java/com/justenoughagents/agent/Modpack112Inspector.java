@@ -48,8 +48,11 @@ public final class Modpack112Inspector {
                     for (int i = 0; i < Math.min(2, ores.size()) && matches.size() < cap; i++) {
                         ItemStack s = ores.get(i);
                         if (s == null || s.isEmpty()) continue;
-                        int m = s.getMetadata() == OreDictionary.WILDCARD_VALUE ? 0 : s.getMetadata();
-                        ItemStack concrete = new ItemStack(s.getItem(), 1, m);
+                        ItemStack concrete = s.copy();
+                        concrete.setCount(1);
+                        if (concrete.getMetadata() == OreDictionary.WILDCARD_VALUE) {
+                            concrete.setItemDamage(0);
+                        }
                         String key = GregTechMetaItemSupport.itemKey(concrete);
                         matches.add(" - " + concrete.getDisplayName() + " (" + key + ") [OreDict: " + oreName + "]");
                     }

@@ -358,6 +358,7 @@ public final class ClientSessionState {
                         () -> mc.level != null ? mc.level.getRecipeManager() : null,
                         () -> resolveBestRegistryAccess(mc),
                         () -> mc.player,
+                        () -> mc.getSingleplayerServer() != null ? mc.getSingleplayerServer().getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT) : null,
                         16,
                         25
                 ),
@@ -452,6 +453,7 @@ public final class ClientSessionState {
                 () -> mc.level != null ? mc.level.getRecipeManager() : null,
                 () -> resolveBestRegistryAccess(mc),
                 () -> mc.player,
+                () -> mc.getSingleplayerServer() != null ? mc.getSingleplayerServer().getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT) : null,
                 16,
                 25
         ));

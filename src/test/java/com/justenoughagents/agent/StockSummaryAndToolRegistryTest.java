@@ -65,6 +65,14 @@ class StockSummaryAndToolRegistryTest {
         assertTrue(names.contains("stock_summary"), "stock_summary tool should be registered");
         assertFalse(names.contains("check_storage"), "legacy check_storage should not duplicate stock_summary");
         assertTrue(names.contains("type_in_text_bar"), "type_in_text_bar tool should be registered");
+        assertTrue(names.contains("inspect_completed_quests"), "inspect_completed_quests tool should be registered");
+
+        String prompt = AgentOrchestrator.DEFAULT_SYSTEM_PROMPT;
+        assertTrue(prompt.contains("inspect_recipes"));
+        assertTrue(prompt.contains("search_modpack_scripts"));
+        assertTrue(prompt.contains("inspect_completed_quests"));
+        assertTrue(prompt.contains("KubeJS"));
+        assertTrue(prompt.contains("CraftTweaker"));
     }
 
     @Test

@@ -8,6 +8,7 @@ logs/
 
 # Private API keys & local agent state (NEVER commit!)
 jeaApi_PRIVITE_DO_NOT_SHARE
+jeaServerApi_PRIVITE_DO_NOT_SHARE
 jea_local/
 .env
 .env.*

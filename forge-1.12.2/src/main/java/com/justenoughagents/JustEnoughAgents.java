@@ -19,7 +19,7 @@ import org.apache.logging.log4j.Logger;
 @Mod(
         modid = JustEnoughAgents.MOD_ID,
         name = "Just Enough Agents",
-        version = "1.1.2",
+        version = "1.1.3",
         acceptableRemoteVersions = "*"
 )
 public class JustEnoughAgents {

@@ -165,11 +165,16 @@ public class CraftingTreeSolver {
         if (candidates == null || candidates.isEmpty()) return null;
 
         final boolean outputIsVanilla = itemId != null && itemId.startsWith("minecraft:");
+        final boolean outputIsGt = com.justenoughagents.compat.GregTech5MetaItemSupport.isGregTechOrAddonKey(itemId);
         List<RecipeData.RecipeEntry> valid = new ArrayList<RecipeData.RecipeEntry>();
         for (RecipeData.RecipeEntry r : candidates) {
-            if (r.ingredients() != null && !r.ingredients().isEmpty() && !isRecyclingOrEndgameRecipe(r)) {
-                valid.add(r);
+            if (r.ingredients() == null || r.ingredients().isEmpty() || isRecyclingOrEndgameRecipe(r)) {
+                continue;
             }
+            if (outputIsGt && !com.justenoughagents.compat.GregTech5MetaItemSupport.keysMatchForGt(itemId, r.outputItemId())) {
+                continue;
+            }
+            valid.add(r);
         }
         if (valid.isEmpty()) return null;
 
@@ -227,6 +232,8 @@ public class CraftingTreeSolver {
         if (itemId == null) return false;
         if (com.justenoughagents.compat.GregTech5MetaItemSupport.isGregTechCraftingTool(itemId)) return true;
         String l = itemId.toLowerCase();
+        int brace = l.indexOf('{');
+        if (brace > 0) l = l.substring(0, brace);
         int at = l.indexOf('@');
         if (at > 0) l = l.substring(0, at);
         if (!l.contains("gregtech:") && !l.contains("gtceu:") && !l.contains("immersiveengineering:")) return false;
