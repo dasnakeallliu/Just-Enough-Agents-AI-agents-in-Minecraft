@@ -12,16 +12,18 @@
 
 All eight versions live in this monorepo and are licensed under the **MIT License**:
 
-| Minecraft Version | Mod Loader | Java | Directory |
-| :--- | :--- | :--- | :--- |
-| **1.7.10** | Forge `10.13.4.1614` (GTNH / RFG) | Java 8 | [`forge-1.7.10/`](forge-1.7.10/) |
-| **1.12.2** | Forge `14.23.5.2860` | Java 8 | [`forge-1.12.2/`](forge-1.12.2/) |
-| **1.16.5 ALPHA** | Forge `36.2.42` | Java 8 | [`forge-1.16.5/`](forge-1.16.5/) |
-| **1.20.1** | Forge `47.3.22` | Java 17 | [`/` (repository root)](./) |
-| **1.21.1** | NeoForge `21.1.77` | Java 21 | [`neoforge-1.21.1/`](neoforge-1.21.1/) |
-| **26.1.2** | NeoForge `26.1.2.130` | Java 25 | [`neoforge-26.1.2/`](neoforge-26.1.2/) |
-| **26.4** | NeoForge `26.4.0.34-beta` | Java 25 | [`neoforge-26.4/`](neoforge-26.4/) |
-| **26.4.1** | NeoForge `26.4.1.3-beta` | Java 25 | [`neoforge-26.4.1/`](neoforge-26.4.1/) |
+| Minecraft Version | Mod Loader | Java | Status | Directory |
+| :--- | :--- | :--- | :--- | :--- |
+| **1.7.10** | Forge `10.13.4.1614` (GTNH / RFG) | Java 8 | Active | [`forge-1.7.10/`](forge-1.7.10/) |
+| **1.12.2** | Forge `14.23.5.2860` | Java 8 | Active | [`forge-1.12.2/`](forge-1.12.2/) |
+| **1.16.5** | Forge `36.2.42` | Java 8 | **Legacy / feature-frozen** | [`forge-1.16.5/`](forge-1.16.5/) |
+| **1.20.1** | Forge `47.3.22` | Java 17 | Active | [`/` (repository root)](./) |
+| **1.21.1** | NeoForge `21.1.77` | Java 21 | Active | [`neoforge-1.21.1/`](neoforge-1.21.1/) |
+| **26.1.2** | NeoForge `26.1.2.130` | Java 25 | Active | [`neoforge-26.1.2/`](neoforge-26.1.2/) |
+| **26.4** | NeoForge `26.4.0.34-beta` | Java 25 | Active | [`neoforge-26.4/`](neoforge-26.4/) |
+| **26.4.1** | NeoForge `26.4.1.3-beta` | Java 25 | Active | [`neoforge-26.4.1/`](neoforge-26.4.1/) |
+
+> **1.16.5 is legacy and feature-frozen.** It remains available for existing users, but new features and feature-parity work are no longer planned for this version. Maintenance is limited to critical crash, security, and compatibility fixes. See [`forge-1.16.5/README.md`](forge-1.16.5/README.md) for the support policy.
 
 ---
 
@@ -74,7 +76,7 @@ cd forge-1.7.10 && ./gradlew.bat build
 # Minecraft 1.12.2 Forge
 cd forge-1.12.2 && ./gradlew.bat build
 
-# Minecraft 1.16.5 Forge
+# Minecraft 1.16.5 Forge (legacy / feature-frozen)
 cd forge-1.16.5 && ./gradlew.bat build
 
 # Minecraft 1.20.1 Forge (repository root)

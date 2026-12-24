@@ -25,7 +25,7 @@ Just Enough Agents provides a clean, exception-isolated Java API for third-party
 | Minecraft Version | Loader | Java | Event Bus | Context Provider Interface |
 | :--- | :--- | :--- | :--- | :--- |
 | **1.12.2** | Forge `14.23.5.2860` | Java 8 | `MinecraftForge.EVENT_BUS` | `JeaApi.ContextProvider` |
-| **1.16.5** | Forge `36.2.42` | Java 8 | `MinecraftForge.EVENT_BUS` | `JeaContextProvider` |
+| **1.16.5 (legacy / feature-frozen)** | Forge `36.2.42` | Java 8 | `MinecraftForge.EVENT_BUS` | `JeaContextProvider` |
 | **1.20.1** | Forge `47.3.22` | Java 17 | `MinecraftForge.EVENT_BUS` | `JeaContextProvider` |
 | **1.21.1** | NeoForge `21.1.77` | Java 21 | `NeoForge.EVENT_BUS` | `JeaContextProvider` |
 | **26.1.2** | NeoForge `26.1.2.130` | Java 21 | `NeoForge.EVENT_BUS` | `JeaContextProvider` |
